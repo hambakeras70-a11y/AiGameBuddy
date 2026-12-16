@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -70,7 +71,9 @@ class ScreenCaptureService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
-                latestFrameBase64 = imageToBase64Jpeg(image)
+                val jpegBytes = imageToJpegBytes(image)
+                latestFrameBytes.set(jpegBytes)
+                latestFrameBase64.set(Base64.encodeToString(jpegBytes, Base64.NO_WRAP))
             } catch (_: Exception) {
                 // Keep the last successfully encoded frame.
             } finally {
@@ -85,7 +88,7 @@ class ScreenCaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun imageToBase64Jpeg(image: Image): String {
+    private fun imageToJpegBytes(image: Image): ByteArray {
         val width = image.width
         val height = image.height
         val yPlane = image.planes[0]
@@ -119,7 +122,7 @@ class ScreenCaptureService : Service() {
         val yuvImage = android.graphics.YuvImage(nv21, ImageFormat.NV21, width, height, null)
         val output = ByteArrayOutputStream()
         yuvImage.compressToJpeg(android.graphics.Rect(0, 0, width, height), 55, output)
-        return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        return output.toByteArray()
     }
 
     private fun startAsForeground() {
@@ -149,7 +152,8 @@ class ScreenCaptureService : Service() {
         captureThread = null
         projection?.stop()
         projection = null
-        latestFrameBase64 = null
+        latestFrameBase64.set(null)
+        latestFrameBytes.set(null)
     }
 
     override fun onDestroy() {
@@ -165,7 +169,10 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "projection_data"
 
-        @Volatile private var latestFrameBase64: String? = null
-        fun getLatestFrameBase64(): String? = latestFrameBase64
+        private val latestFrameBase64 = AtomicReference<String?>(null)
+        private val latestFrameBytes = AtomicReference<ByteArray?>(null)
+
+        fun getLatestFrameBase64(): String? = latestFrameBase64.get()
+        fun getLatestFrameBytes(): ByteArray? = latestFrameBytes.get()?.copyOf()
     }
 }
