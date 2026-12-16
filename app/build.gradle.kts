@@ -18,7 +18,7 @@ android {
         buildConfig = true
     }
     val visionEndpoint = providers.gradleProperty("VISION_API_ENDPOINT").orElse(providers.environmentVariable("VISION_API_ENDPOINT")).getOrElse("")
-    val visionModel = providers.gradleProperty("VISION_MODEL_NAME").orElse(providers.environmentVariable("VISION_MODEL_NAME")).getOrElse("gpt-4o-mini")
+    val visionModel = providers.gradleProperty("VISION_MODEL_NAME").orElse(providers.environmentVariable("VISION_MODEL_NAME")).getOrElse("gemini-2.5-flash")
     defaultConfig {
         buildConfigField("String", "VISION_API_ENDPOINT", "\"$visionEndpoint\"")
         buildConfigField("String", "VISION_MODEL_NAME", "\"$visionModel\"")
