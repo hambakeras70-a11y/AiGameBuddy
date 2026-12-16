@@ -71,8 +71,13 @@ class GameControlService : AccessibilityService() {
         remember("frame_changed=${stuckFrames == 0}; stuck_count=$stuckFrames")
 
         // Without a configured, authenticated vision endpoint, never guess game actions.
-        if (BuildConfig.VISION_API_ENDPOINT.isBlank()) return
-        val decision = requestVisionDecision(frame) ?: run {
+        val endpoint = ProxyConfigStore.endpoint(this)
+        val token = ProxyConfigStore.token(this)
+        if (!endpoint.startsWith("https://") || token.isBlank()) {
+            remember("fallback=wait; reason=proxy_not_configured")
+            return
+        }
+        val decision = requestVisionDecision(frame, endpoint, token) ?: run {
             remember("fallback=wait; reason=vision_response_invalid")
             return
         }
@@ -105,7 +110,7 @@ class GameControlService : AccessibilityService() {
         }
     }
 
-    private fun requestVisionDecision(frame: ByteArray): JSONObject? {
+    private fun requestVisionDecision(frame: ByteArray, endpoint: String, token: String): JSONObject? {
         return try {
             val image = Base64.encodeToString(frame, Base64.NO_WRAP)
             val prompt = """
@@ -129,8 +134,9 @@ class GameControlService : AccessibilityService() {
                             JSONObject().put("url", "data:image/jpeg;base64,$image"))))
                 ))
             val request = Request.Builder()
-                .url(BuildConfig.VISION_API_ENDPOINT)
+                .url(endpoint)
                 .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer $token")
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
             http.newCall(request).execute().use { response ->
