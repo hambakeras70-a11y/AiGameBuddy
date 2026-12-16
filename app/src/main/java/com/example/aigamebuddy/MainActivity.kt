@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -30,6 +31,8 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var status by remember { mutableStateOf("Siap. Aktifkan izin sebelum memulai.") }
     var instruction by remember { mutableStateOf("Amati layar dan tunggu instruksi.") }
     var activeCommand by remember { mutableStateOf("Belum ada perintah suara.") }
+    var proxyEndpoint by remember { mutableStateOf(ProxyConfigStore.endpoint(activity)) }
+    var proxyToken by remember { mutableStateOf(ProxyConfigStore.token(activity)) }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -91,6 +94,30 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Text("AiGameBuddy", style = MaterialTheme.typography.headlineMedium)
                 Text("Asisten game berbasis AI")
                 OutlinedTextField(
+                    value = proxyEndpoint,
+                    onValueChange = { proxyEndpoint = it },
+                    label = { Text("URL HTTPS Gemini Proxy") },
+                    placeholder = { Text("https://nama-worker.workers.dev") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = proxyToken,
+                    onValueChange = { proxyToken = it },
+                    label = { Text("Token akses proxy") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = {
+                    try {
+                        ProxyConfigStore.save(activity, proxyEndpoint, proxyToken)
+                        status = "Konfigurasi proxy tersimpan aman di perangkat."
+                    } catch (error: Exception) {
+                        status = error.message ?: "Gagal menyimpan konfigurasi proxy."
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Simpan Konfigurasi Vision AI") }
+                OutlinedTextField(
                     value = instruction,
                     onValueChange = { instruction = it },
                     label = { Text("Instruksi aktif") },
@@ -131,7 +158,8 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Text("Perintah suara terakhir: $activeCommand")
                 Text("Status: $status")
                 Text("Frame tersedia: ${if (ScreenCaptureService.getLatestFrameBase64() != null) "Ya" else "Belum"}")
-                Text("Catatan: aksi otomatis AI belum aktif sampai endpoint Vision AI dikonfigurasi.")
+                Text("Model Vision AI: ${BuildConfig.VISION_MODEL_NAME}")
+                Text("Token proxy disimpan terenkripsi menggunakan Android Keystore. Endpoint dan token wajib diisi sebelum AI dapat bertindak.")
             }
         }
     }
