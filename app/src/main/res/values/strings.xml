@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AiGameBuddy</string>
+    <string name="accessibility_description">Mengizinkan AiGameBuddy menjalankan gestur yang diminta pengguna pada game yang sedang diuji.</string>
+</resources>
