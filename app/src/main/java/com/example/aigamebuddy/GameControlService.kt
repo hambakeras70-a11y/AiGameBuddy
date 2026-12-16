@@ -71,7 +71,7 @@ class GameControlService : AccessibilityService() {
         remember("frame_changed=${stuckFrames == 0}; stuck_count=$stuckFrames")
 
         // Without a configured, authenticated vision endpoint, never guess game actions.
-        if (BuildConfig.VISION_API_ENDPOINT.isBlank() || BuildConfig.VISION_API_KEY.isBlank()) return
+        if (BuildConfig.VISION_API_ENDPOINT.isBlank()) return
         val decision = requestVisionDecision(frame) ?: run {
             remember("fallback=wait; reason=vision_response_invalid")
             return
@@ -130,7 +130,6 @@ class GameControlService : AccessibilityService() {
                 ))
             val request = Request.Builder()
                 .url(BuildConfig.VISION_API_ENDPOINT)
-                .header("Authorization", "Bearer ${BuildConfig.VISION_API_KEY}")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
