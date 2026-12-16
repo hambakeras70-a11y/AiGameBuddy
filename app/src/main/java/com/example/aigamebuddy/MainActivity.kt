@@ -53,22 +53,26 @@ private fun AiGameBuddyScreen(activity: Activity) {
                     GameControlService.instance?.setUserEnabled(false)
                     status = "Perintah diterapkan: berhenti. Kontrol gestur dinonaktifkan."
                 }
-                phrase.contains("mulai") || phrase.contains("mainkan") -> {
-                    GameControlService.instance?.setUserEnabled(true)
-                    instruction = "Mulai bermain dan amati kondisi layar."
-                    status = "Mode kontrol diaktifkan. AI vision belum tersambung."
+                phrase.contains("mulai") || phrase.contains("mainkan") || phrase.contains("gantikan saya") || phrase.contains("ambil alih") -> {
+                    instruction = spoken
+                    GameControlService.instance?.setStrategy(spoken)
+                    GameControlService.instance?.startAutopilot()
+                    status = "Mode autopilot dimulai. Sistem hanya bertindak jika endpoint Vision AI tersedia."
                 }
                 phrase.contains("geser kiri") || phrase.contains("ke kiri") -> {
+                    GameControlService.instance?.setUserEnabled(true)
                     val sent = GameControlService.instance?.swipeHorizontal(left = true) == true
                     status = if (sent) "Perintah geser kiri dikirim." else "Gestur gagal: aktifkan aksesibilitas dan mode kontrol."
                 }
                 phrase.contains("geser kanan") || phrase.contains("ke kanan") -> {
+                    GameControlService.instance?.setUserEnabled(true)
                     val sent = GameControlService.instance?.swipeHorizontal(left = false) == true
                     status = if (sent) "Perintah geser kanan dikirim." else "Gestur gagal: aktifkan aksesibilitas dan mode kontrol."
                 }
                 phrase.contains("hindari") || phrase.contains("rintangan") -> {
-                    instruction = "Fokus hindari rintangan; jangan mengulang aksi jika layar tidak berubah."
-                    status = "Instruksi strategi diperbarui. Menunggu integrasi Vision AI."
+                    instruction = spoken
+                    GameControlService.instance?.setStrategy(spoken)
+                    status = "Strategi diperbarui: fokus menghindari rintangan."
                 }
                 else -> {
                     instruction = spoken
@@ -113,11 +117,12 @@ private fun AiGameBuddyScreen(activity: Activity) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Perintah Suara Bahasa Indonesia") }
                 Button(onClick = {
-                    GameControlService.instance?.setUserEnabled(true)
-                    status = "Kontrol gestur diaktifkan. AI vision menunggu konfigurasi penyedia."
+                    GameControlService.instance?.setStrategy(instruction)
+                    GameControlService.instance?.startAutopilot()
+                    status = "Autopilot aktif. Konfigurasi Vision AI diperlukan untuk aksi otomatis."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Ambil Alih Main") }
                 OutlinedButton(onClick = {
-                    GameControlService.instance?.setUserEnabled(false)
+                    GameControlService.instance?.stopAutopilot()
                     activity.stopService(Intent(activity, ScreenCaptureService::class.java).apply {
                         action = ScreenCaptureService.ACTION_STOP
                     })
