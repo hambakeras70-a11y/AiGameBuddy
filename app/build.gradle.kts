@@ -18,11 +18,9 @@ android {
         buildConfig = true
     }
     val visionEndpoint = providers.gradleProperty("VISION_API_ENDPOINT").orElse(providers.environmentVariable("VISION_API_ENDPOINT")).getOrElse("")
-    val visionKey = providers.gradleProperty("VISION_API_KEY").orElse(providers.environmentVariable("VISION_API_KEY")).getOrElse("")
     val visionModel = providers.gradleProperty("VISION_MODEL_NAME").orElse(providers.environmentVariable("VISION_MODEL_NAME")).getOrElse("gpt-4o-mini")
     defaultConfig {
         buildConfigField("String", "VISION_API_ENDPOINT", "\"$visionEndpoint\"")
-        buildConfigField("String", "VISION_API_KEY", "\"$visionKey\"")
         buildConfigField("String", "VISION_MODEL_NAME", "\"$visionModel\"")
     }
     compileOptions {
