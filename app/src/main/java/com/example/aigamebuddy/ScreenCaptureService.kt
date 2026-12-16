@@ -9,23 +9,38 @@ import android.content.pm.ServiceInfo
 import android.graphics.ImageFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
+import android.media.MediaCodec
+import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import java.io.ByteArrayOutputStream
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopCapture(); stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) {
+            stopCapture()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action != ACTION_START) return START_NOT_STICKY
+        if (projection != null) return START_NOT_STICKY
+
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val data: Intent = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
@@ -37,21 +52,74 @@ class ScreenCaptureService : Service() {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
         projection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { stopCapture(); stopSelf() }
-        }, android.os.Handler(mainLooper))
+            override fun onStop() {
+                stopCapture()
+                stopSelf()
+            }
+        }, Handler(mainLooper))
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
+
+        captureThread = HandlerThread("AiGameBuddyFrameCapture").also { it.start() }
+        captureHandler = Handler(captureThread!!.looper)
         imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
-        imageReader?.setOnImageAvailableListener({ reader -> reader.acquireLatestImage()?.close() }, android.os.Handler(mainLooper))
+        imageReader?.setOnImageAvailableListener({ reader ->
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                latestFrameBase64 = imageToBase64Jpeg(image)
+            } catch (_: Exception) {
+                // Keep the last successfully encoded frame.
+            } finally {
+                image.close()
+            }
+        }, captureHandler)
+
         virtualDisplay = projection?.createVirtualDisplay(
             "AiGameBuddyCapture", width, height, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, null
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, captureHandler
         )
         return START_NOT_STICKY
+    }
+
+    private fun imageToBase64Jpeg(image: Image): String {
+        val width = image.width
+        val height = image.height
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+        val nv21 = ByteArray(width * height + (width * height / 2))
+        var offset = 0
+
+        val yBuffer = yPlane.buffer
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        for (row in 0 until height) {
+            for (col in 0 until width) {
+                nv21[offset++] = yBuffer.get(row * yRowStride + col * yPixelStride)
+            }
+        }
+
+        val chromaHeight = height / 2
+        val chromaWidth = width / 2
+        val uBuffer = uPlane.buffer
+        val vBuffer = vPlane.buffer
+        for (row in 0 until chromaHeight) {
+            for (col in 0 until chromaWidth) {
+                val vIndex = row * vPlane.rowStride + col * vPlane.pixelStride
+                val uIndex = row * uPlane.rowStride + col * uPlane.pixelStride
+                nv21[offset++] = vBuffer.get(vIndex)
+                nv21[offset++] = uBuffer.get(uIndex)
+            }
+        }
+
+        val yuvImage = android.graphics.YuvImage(nv21, ImageFormat.NV21, width, height, null)
+        val output = ByteArrayOutputStream()
+        yuvImage.compressToJpeg(android.graphics.Rect(0, 0, width, height), 55, output)
+        return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
     }
 
     private fun startAsForeground() {
@@ -61,18 +129,34 @@ class ScreenCaptureService : Service() {
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("AiGameBuddy aktif").setContentText("Tangkap layar berjalan sampai dihentikan.")
-            .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(41, notification)
+            .setContentTitle("AiGameBuddy aktif")
+            .setContentText("Tangkap layar berjalan sampai dihentikan.")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(41, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else startForeground(41, notification)
     }
 
     private fun stopCapture() {
-        virtualDisplay?.release(); virtualDisplay = null
-        imageReader?.close(); imageReader = null
-        projection?.stop(); projection = null
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.setOnImageAvailableListener(null, null)
+        imageReader?.close()
+        imageReader = null
+        captureHandler = null
+        captureThread?.quitSafely()
+        captureThread = null
+        projection?.stop()
+        projection = null
+        latestFrameBase64 = null
     }
-    override fun onDestroy() { stopCapture(); super.onDestroy() }
+
+    override fun onDestroy() {
+        stopCapture()
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
@@ -80,5 +164,8 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.example.aigamebuddy.capture.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "projection_data"
+
+        @Volatile private var latestFrameBase64: String? = null
+        fun getLatestFrameBase64(): String? = latestFrameBase64
     }
 }
