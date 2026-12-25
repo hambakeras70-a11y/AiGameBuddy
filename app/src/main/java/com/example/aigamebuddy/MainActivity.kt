@@ -33,6 +33,9 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var activeCommand by remember { mutableStateOf("Belum ada perintah suara.") }
     var proxyEndpoint by remember { mutableStateOf(ProxyConfigStore.endpoint(activity)) }
     var proxyToken by remember { mutableStateOf(ProxyConfigStore.token(activity)) }
+    var lingCoachActive by remember { mutableStateOf(false) }
+    var lingScenario by remember { mutableStateOf("Serang") }
+    var lingGuide by remember { mutableStateOf("Skill 1: dekati atau ambil posisi di tembok. Tunggu celah sebelum masuk.") }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -91,8 +94,31 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Modifier.fillMaxSize().padding(padding).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("AiGameBuddy", style = MaterialTheme.typography.headlineMedium)
-                Text("Asisten game berbasis AI")
+                Text("LING ASSISTANT", style = MaterialTheme.typography.headlineMedium)
+                Text("Pelatih combo Ling • mode panduan manual")
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("FULL COMBO COACH", style = MaterialTheme.typography.titleMedium)
+                        Text(if (lingCoachActive) "Panduan aktif — ikuti urutan skill secara manual." else "Panduan berhenti.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = lingScenario == "Serang", onClick = {
+                                lingScenario = "Serang"
+                                lingGuide = "Serang: dekati lewat tembok dengan Skill 1 → arahkan Skill 2 ke target → gunakan Ultimate saat masuk area lawan → ambil pedang untuk lanjutkan serangan."
+                            }, label = { Text("Serang") })
+                            FilterChip(selected = lingScenario == "Kabur", onClick = {
+                                lingScenario = "Kabur"
+                                lingGuide = "Kabur: gunakan Skill 1 menuju tembok → manfaatkan Skill 2 untuk menjauh atau melewati lawan → simpan Ultimate untuk menghindari burst bila diperlukan."
+                            }, label = { Text("Kabur") })
+                        }
+                        Text(lingGuide, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { lingCoachActive = true; status = "Ling Coach aktif. Ikuti panduan secara manual." }) { Text("MULAI PANDUAN") }
+                            OutlinedButton(onClick = { lingCoachActive = false; status = "Ling Coach dihentikan." }) { Text("STOP") }
+                        }
+                        Text("Aplikasi memberi panduan; tidak menekan tombol atau memainkan pertandingan secara otomatis.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text("Pengaturan AiGameBuddy / Vision AI", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = proxyEndpoint,
                     onValueChange = { proxyEndpoint = it },
