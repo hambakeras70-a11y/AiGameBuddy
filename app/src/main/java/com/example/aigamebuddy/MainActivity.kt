@@ -36,6 +36,7 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var lingCoachActive by remember { mutableStateOf(false) }
     var lingScenario by remember { mutableStateOf("Serang") }
     var lingGuide by remember { mutableStateOf("Skill 1: dekati atau ambil posisi di tembok. Tunggu celah sebelum masuk.") }
+    var lingUltimateUsed by remember { mutableStateOf(false) }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -111,11 +112,40 @@ private fun AiGameBuddyScreen(activity: Activity) {
                             }, label = { Text("Kabur") })
                         }
                         Text(lingGuide, style = MaterialTheme.typography.bodyMedium)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("PANDUAN SETELAH ULTIMATE", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (lingUltimateUsed) "ULTIMATE AKTIF: cari pedang yang terlihat paling dekat dan arahkan Skill 2 ke pedang itu. Ulangi ke pedang berikutnya jika masih tersedia."
+                                    else "Saat kamu sudah menekan Ultimate Ling, tekan tombol di bawah untuk menampilkan panduan arah Skill 2.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Button(
+                                    onClick = {
+                                        lingUltimateUsed = true
+                                        lingCoachActive = true
+                                        status = "Panduan pasca-Ultimate aktif. Arahkan Skill 2 sendiri ke pedang yang terlihat."
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("SAYA SUDAH TEKAN ULTIMATE") }
+                                OutlinedButton(
+                                    onClick = { lingUltimateUsed = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("RESET PANDUAN") }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { lingCoachActive = true; status = "Ling Coach aktif. Ikuti panduan secara manual." }) { Text("MULAI PANDUAN") }
-                            OutlinedButton(onClick = { lingCoachActive = false; status = "Ling Coach dihentikan." }) { Text("STOP") }
+                            OutlinedButton(onClick = {
+                                lingCoachActive = false
+                                lingUltimateUsed = false
+                                status = "Ling Coach dihentikan."
+                            }) { Text("STOP") }
                         }
-                        Text("Aplikasi memberi panduan; tidak menekan tombol atau memainkan pertandingan secara otomatis.", style = MaterialTheme.typography.bodySmall)
+                        Text("Panduan ini tidak membaca posisi pedang secara otomatis dan tidak menekan Skill 2. Kamu tetap mengarahkan serta menekan Skill 2 sendiri.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Text("Pengaturan AiGameBuddy / Vision AI", style = MaterialTheme.typography.titleMedium)
