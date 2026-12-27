@@ -195,7 +195,7 @@ class GameControlService : AccessibilityService() {
                 val cleaned = content.trim().removePrefix("```json").removePrefix("```")
                     .removeSuffix("```").trim()
                 val parsed = JSONObject(cleaned)
-                if (parsed.optString("action") !in setOf("tap", "swipe", "wait")) null else parsed
+                if (parsed.optString("action") !in setOf("tap", "hold", "swipe", "joystick", "wait")) null else parsed
             }
         } catch (_: Exception) {
             null
