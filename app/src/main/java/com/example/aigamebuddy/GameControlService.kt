@@ -18,7 +18,7 @@ class GameControlService : AccessibilityService() {
     @Volatile private var userEnabled = false
     @Volatile private var loopRunning = false
     @Volatile private var strategy = "Amati layar, identifikasi keadaan game, dan pilih aksi paling aman."
-    @Volatile private var trainingMode = true
+    @Volatile private var trainingMode = false
     @Volatile private var gameType = "general"
     @Volatile private var loopThread: Thread? = null
     private var previousDigest: String? = null
