@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AiGameBuddyScreen(activity: Activity) {
     var status by remember { mutableStateOf("Siap. Aktifkan izin sebelum memulai.") }
+    var selectedGameType by remember { mutableStateOf("general") }
+    var trainingMode by remember { mutableStateOf(true) }
+    var experienceCount by remember { mutableStateOf(GameLearningEngine.experienceCount(activity)) }
     var instruction by remember { mutableStateOf("Amati layar dan tunggu instruksi.") }
     var activeCommand by remember { mutableStateOf("Belum ada perintah suara.") }
     var proxyEndpoint by remember { mutableStateOf(ProxyConfigStore.endpoint(activity)) }
@@ -63,6 +66,8 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 phrase.contains("mulai") || phrase.contains("mainkan") || phrase.contains("gantikan saya") || phrase.contains("ambil alih") -> {
                     instruction = spoken
                     GameControlService.instance?.setStrategy(spoken)
+                    GameControlService.instance?.setGameType(selectedGameType)
+                    GameControlService.instance?.setTrainingMode(trainingMode)
                     GameControlService.instance?.startAutopilot()
                     status = "Mode autopilot dimulai. Sistem hanya bertindak jika endpoint Vision AI tersedia."
                 }
@@ -95,8 +100,35 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Modifier.fillMaxSize().padding(padding).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("LING ASSISTANT", style = MaterialTheme.typography.headlineMedium)
-                Text("Pelatih combo Ling • mode panduan manual")
+                Text("AIGAMEBUDDY", style = MaterialTheme.typography.headlineMedium)
+                Text("AI game lintas genre • belajar dahulu, bermain mandiri setelah siap")
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("PROFIL PERMAINAN", style = MaterialTheme.typography.titleMedium)
+                        Text("Pilih kategori agar pengalaman AI tidak tercampur antarjenis game.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = selectedGameType == "general", onClick = { selectedGameType = "general"; GameControlService.instance?.setGameType(selectedGameType) }, label = { Text("Umum") })
+                            FilterChip(selected = selectedGameType == "action", onClick = { selectedGameType = "action"; GameControlService.instance?.setGameType(selectedGameType) }, label = { Text("Aksi") })
+                            FilterChip(selected = selectedGameType == "strategy", onClick = { selectedGameType = "strategy"; GameControlService.instance?.setGameType(selectedGameType) }, label = { Text("Strategi") })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = selectedGameType == "racing", onClick = { selectedGameType = "racing"; GameControlService.instance?.setGameType(selectedGameType) }, label = { Text("Balapan") })
+                            FilterChip(selected = selectedGameType == "puzzle", onClick = { selectedGameType = "puzzle"; GameControlService.instance?.setGameType(selectedGameType) }, label = { Text("Puzzle") })
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (trainingMode) "MODE BELAJAR" else "MODE BERMAIN MANDIRI", style = MaterialTheme.typography.titleSmall)
+                                Text(if (trainingMode) "AI menganalisis dan memberi saran tanpa menyentuh kontrol game." else "AI boleh menjalankan aksi setelah izin dan konfigurasi aktif.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(checked = trainingMode, onCheckedChange = { enabled ->
+                                trainingMode = enabled
+                                GameControlService.instance?.setTrainingMode(enabled)
+                                status = if (enabled) "Mode belajar: AI tidak mengirim gestur." else "Mode mandiri dipilih; mulai hanya saat siap."
+                            })
+                        }
+                        Text("Catatan pengalaman tersimpan: $experienceCount")
+                    }
+                }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("FULL COMBO COACH", style = MaterialTheme.typography.titleMedium)
@@ -201,8 +233,11 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 }, modifier = Modifier.fillMaxWidth()) { Text("Perintah Suara Bahasa Indonesia") }
                 Button(onClick = {
                     GameControlService.instance?.setStrategy(instruction)
+                    GameControlService.instance?.setGameType(selectedGameType)
+                    GameControlService.instance?.setTrainingMode(trainingMode)
                     GameControlService.instance?.startAutopilot()
-                    status = "Autopilot aktif. Konfigurasi Vision AI diperlukan untuk aksi otomatis."
+                    experienceCount = GameLearningEngine.experienceCount(activity)
+                    status = if (trainingMode) "Mode belajar aktif: AI menganalisis tanpa mengirim gestur." else "Mode mandiri aktif. Pastikan izin dan proxy Vision AI sudah siap."
                 }, modifier = Modifier.fillMaxWidth()) { Text("Ambil Alih Main") }
                 OutlinedButton(onClick = {
                     GameControlService.instance?.stopAutopilot()
