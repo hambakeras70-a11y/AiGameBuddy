@@ -101,7 +101,7 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("AIGAMEBUDDY", style = MaterialTheme.typography.headlineMedium)
-                Text("AI game lintas genre • belajar dahulu, bermain mandiri setelah siap")
+                Text("AI game lintas genre • bermain mandiri dan belajar dari pengalaman")
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("PROFIL PERMAINAN", style = MaterialTheme.typography.titleMedium)
