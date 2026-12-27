@@ -90,6 +90,16 @@ class GameControlService : AccessibilityService() {
         }
         if (!userEnabled) return
 
+        decision.optJSONObject("scene")?.let { scene ->
+            val player = scene.optString("player", "unknown").take(100)
+            val gameState = scene.optString("game_state", "unknown").take(60)
+            val enemies = scene.optJSONArray("enemies")?.length() ?: 0
+            val obstacles = scene.optJSONArray("obstacles")?.length() ?: 0
+            val targets = scene.optJSONArray("targets")?.length() ?: 0
+            val buttons = scene.optJSONArray("ui_buttons")?.length() ?: 0
+            remember("scene_state=$gameState; player=$player; enemies=$enemies; obstacles=$obstacles; targets=$targets; buttons=$buttons")
+        }
+
         val selectedAction = decision.optString("action", "wait").lowercase()
         val decisionReason = decision.optString("reason", "no_reason")
         if (trainingMode) {
@@ -162,9 +172,11 @@ class GameControlService : AccessibilityService() {
                 Recent on-device experience (screen-change outcomes are heuristic only):
                 ${GameLearningEngine.learningContext(this, gameType)}
                 Stuck-frame count: $stuckFrames.
-                Return ONLY one JSON object:
-                {"action":"tap|hold|swipe|joystick|wait","x":0.0,"y":0.0,"x2":0.0,"y2":0.0,"duration_ms":250,"reason":"short explanation"}
-                All x/y coordinates must be normalized from 0.0 to 1.0 relative to screenshot dimensions.
+                Return ONLY one JSON object with this structure:
+                {"scene":{"game_state":"playing|menu|paused|won|lost|loading|unknown","player":"brief description or unknown","enemies":[{"label":"...","x":0.0,"y":0.0}],"obstacles":[{"label":"...","x":0.0,"y":0.0}],"targets":[{"label":"...","x":0.0,"y":0.0}],"ui_buttons":[{"label":"...","x":0.0,"y":0.0}],"confidence":0.0},"action":"tap|hold|swipe|joystick|wait","x":0.0,"y":0.0,"x2":0.0,"y2":0.0,"duration_ms":250,"reason":"short explanation"}
+                Scene coordinates must be normalized from 0.0 to 1.0 relative to screenshot dimensions. Use empty arrays and unknown when objects cannot be identified; never fabricate detections.
+                Identify visible player, enemies, obstacles, objectives/targets, UI controls, and game state. Keep labels brief and list only clearly visible objects.
+                All action x/y coordinates must be normalized from 0.0 to 1.0 relative to screenshot dimensions.
                 tap: brief touch at x,y. hold: press at x,y for duration_ms (100-1800).
                 swipe: drag from x,y to x2,y2 (80-1200 ms). joystick: drag a virtual stick from x,y to x2,y2 (80-900 ms).
                 Use wait when uncertain, on menus/dialogs you cannot safely interpret, or when repeated actions made no progress.
@@ -173,7 +185,7 @@ class GameControlService : AccessibilityService() {
             val payload = JSONObject()
                 .put("model", BuildConfig.VISION_MODEL_NAME)
                 .put("temperature", 0)
-                .put("max_tokens", 250)
+                .put("max_tokens", 550)
                 .put("messages", org.json.JSONArray().put(
                     JSONObject().put("role", "user").put("content", org.json.JSONArray()
                         .put(JSONObject().put("type", "text").put("text", prompt))
