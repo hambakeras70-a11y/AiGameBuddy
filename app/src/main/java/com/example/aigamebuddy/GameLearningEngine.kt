@@ -59,12 +59,43 @@ object GameLearningEngine {
     fun learningContext(context: Context, gameType: String): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val entries = readEntries(prefs.getString(LOG, null))
-        val lines = mutableListOf<String>()
+        val matching = mutableListOf<JSONObject>()
         for (i in (entries.length() - 1 downTo 0)) {
             val item = entries.optJSONObject(i) ?: continue
             if (item.optString("gameType") != gameType) continue
-            lines += "${item.optString("action")} -> ${item.optString("outcome")}: ${item.optString("reason")}"
-            if (lines.size == 5) break
+            matching += item
+            if (matching.size == 8) break
+        }
+
+        val lines = matching.take(5).map { item ->
+            "${item.optString("action")} -> ${item.optString("outcome")}: ${item.optString("reason")}"
+        }.toMutableList()
+
+        // Consecutive unchanged frames are only a no-progress warning, never proof of failure.
+        var unchangedStreak = 0
+        var repeatedActionStreak = 0
+        var previousAction = ""
+        for (item in matching) {
+            val outcome = item.optString("outcome")
+            if (outcome == "screen_unchanged_heuristic") {
+                unchangedStreak++
+                val action = item.optString("action")
+                if (action == previousAction) repeatedActionStreak++ else repeatedActionStreak = 1
+                previousAction = action
+            } else if (outcome == "screen_changed_heuristic") {
+                break
+            } else {
+                break
+            }
+        }
+
+        if (unchangedStreak >= 2) {
+            lines += "ADAPTIVE CAUTION: $unchangedStreak recent actions had unchanged-screen signals."
+            if (repeatedActionStreak >= 2) {
+                lines += "The latest action '$previousAction' repeated without visible screen change; do not repeat it automatically. Reassess the scene and choose a different low-risk action or wait."
+            } else {
+                lines += "Reassess the scene before acting; prefer wait or a different low-risk action rather than repeating blindly."
+            }
         }
         return if (lines.isEmpty()) "No prior experience for this game category."
         else lines.joinToString("\n")
