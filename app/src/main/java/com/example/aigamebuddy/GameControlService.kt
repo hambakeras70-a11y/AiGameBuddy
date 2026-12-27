@@ -18,6 +18,8 @@ class GameControlService : AccessibilityService() {
     @Volatile private var userEnabled = false
     @Volatile private var loopRunning = false
     @Volatile private var strategy = "Amati layar, identifikasi keadaan game, dan pilih aksi paling aman."
+    @Volatile private var trainingMode = true
+    @Volatile private var gameType = "general"
     @Volatile private var loopThread: Thread? = null
     private var previousDigest: String? = null
     private var stuckFrames = 0
@@ -36,6 +38,10 @@ class GameControlService : AccessibilityService() {
     }
 
     fun setStrategy(value: String) { strategy = value.take(500) }
+
+    fun setTrainingMode(enabled: Boolean) { trainingMode = enabled }
+
+    fun setGameType(value: String) { gameType = value.take(40).ifBlank { "general" } }
 
     fun startAutopilot() {
         userEnabled = true
@@ -68,7 +74,8 @@ class GameControlService : AccessibilityService() {
             .joinToString("") { "%02x".format(it) }
         if (digest == previousDigest) stuckFrames++ else stuckFrames = 0
         previousDigest = digest
-        remember("frame_changed=${stuckFrames == 0}; stuck_count=$stuckFrames")
+        val previousOutcome = GameLearningEngine.evaluateLatestAction(this, digest)
+        remember("frame_changed=${stuckFrames == 0}; stuck_count=$stuckFrames; previous_outcome=$previousOutcome")
 
         // Without a configured, authenticated vision endpoint, never guess game actions.
         val endpoint = ProxyConfigStore.endpoint(this)
@@ -83,7 +90,15 @@ class GameControlService : AccessibilityService() {
         }
         if (!userEnabled) return
 
-        when (decision.optString("action", "wait").lowercase()) {
+        val selectedAction = decision.optString("action", "wait").lowercase()
+        val decisionReason = decision.optString("reason", "no_reason")
+        if (trainingMode) {
+            GameLearningEngine.recordAction(this, gameType, selectedAction, decisionReason, digest)
+            remember("training_suggestion=$selectedAction; reason=$decisionReason; no_gesture_sent=true")
+            return
+        }
+
+        when (selectedAction) {
             "tap" -> {
                 val x = decision.optDouble("x", -1.0).toFloat()
                 val y = decision.optDouble("y", -1.0).toFloat()
@@ -93,6 +108,7 @@ class GameControlService : AccessibilityService() {
                 if (stuckFrames >= STUCK_LIMIT) {
                     remember("fallback=wait; reason=screen_stuck")
                 } else {
+                    GameLearningEngine.recordAction(this, gameType, "tap", decisionReason, digest)
                     val ok = tap(px, py)
                     remember("action=tap; accepted=$ok; reason=${decision.optString("reason")}")
                 }
@@ -102,6 +118,7 @@ class GameControlService : AccessibilityService() {
                     remember("fallback=wait; reason=screen_stuck")
                 } else {
                     val direction = decision.optString("direction", "left").lowercase()
+                    GameLearningEngine.recordAction(this, gameType, "swipe_$direction", decisionReason, digest)
                     val ok = swipeHorizontal(left = direction != "right")
                     remember("action=swipe; direction=$direction; accepted=$ok")
                 }
@@ -116,6 +133,9 @@ class GameControlService : AccessibilityService() {
             val prompt = """
                 You are a cautious game-screen assistant. Analyze this screenshot and user strategy:
                 $strategy
+                Game category: $gameType.
+                Recent on-device experience (screen-change outcomes are heuristic only):
+                ${GameLearningEngine.learningContext(this, gameType)}
                 Stuck-frame count: $stuckFrames.
                 Return ONLY one JSON object:
                 {"action":"tap|swipe|wait","x":0.0,"y":0.0,"direction":"left|right","reason":"short explanation"}
