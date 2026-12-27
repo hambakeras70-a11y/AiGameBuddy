@@ -117,7 +117,7 @@ private fun AiGameBuddyScreen(activity: Activity) {
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
-                                Text(if (trainingMode) "MODE BELAJAR" else "MODE BERMAIN MANDIRI", style = MaterialTheme.typography.titleSmall)
+                                Text(if (trainingMode) "MODE BELAJAR" else "MODE BERMAIN MANDIRI (UTAMA)", style = MaterialTheme.typography.titleSmall)
                                 Text(if (trainingMode) "AI menganalisis dan memberi saran tanpa menyentuh kontrol game." else "AI boleh menjalankan aksi setelah izin dan konfigurasi aktif.", style = MaterialTheme.typography.bodySmall)
                             }
                             Switch(checked = trainingMode, onCheckedChange = { enabled ->
