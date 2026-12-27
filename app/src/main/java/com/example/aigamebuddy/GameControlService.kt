@@ -113,14 +113,39 @@ class GameControlService : AccessibilityService() {
                     remember("action=tap; accepted=$ok; reason=${decision.optString("reason")}")
                 }
             }
-            "swipe" -> {
+            "swipe", "joystick" -> {
                 if (stuckFrames >= STUCK_LIMIT) {
                     remember("fallback=wait; reason=screen_stuck")
                 } else {
-                    val direction = decision.optString("direction", "left").lowercase()
-                    GameLearningEngine.recordAction(this, gameType, "swipe_$direction", decisionReason, digest)
-                    val ok = swipeHorizontal(left = direction != "right")
-                    remember("action=swipe; direction=$direction; accepted=$ok")
+                    val x1 = normalizedCoordinate(decision, "x", -1f)
+                    val y1 = normalizedCoordinate(decision, "y", -1f)
+                    val x2 = normalizedCoordinate(decision, "x2", -1f)
+                    val y2 = normalizedCoordinate(decision, "y2", -1f)
+                    val duration = decision.optLong("duration_ms", if (selectedAction == "joystick") 700L else 250L)
+                        .coerceIn(80L, if (selectedAction == "joystick") 900L else 1200L)
+                    if (x1 < 0f || y1 < 0f || x2 < 0f || y2 < 0f) {
+                        remember("fallback=wait; reason=invalid_gesture_coordinates")
+                    } else {
+                        GameLearningEngine.recordAction(this, gameType, selectedAction, decisionReason, digest)
+                        val ok = performPathGesture(x1, y1, x2, y2, duration)
+                        remember("action=$selectedAction; accepted=$ok; duration_ms=$duration")
+                    }
+                }
+            }
+            "hold" -> {
+                if (stuckFrames >= STUCK_LIMIT) {
+                    remember("fallback=wait; reason=screen_stuck")
+                } else {
+                    val x = normalizedCoordinate(decision, "x", -1f)
+                    val y = normalizedCoordinate(decision, "y", -1f)
+                    val duration = decision.optLong("duration_ms", 500L).coerceIn(100L, 1800L)
+                    if (x < 0f || y < 0f) {
+                        remember("fallback=wait; reason=invalid_hold_coordinates")
+                    } else {
+                        GameLearningEngine.recordAction(this, gameType, "hold", decisionReason, digest)
+                        val ok = tap(x * resources.displayMetrics.widthPixels, y * resources.displayMetrics.heightPixels, duration)
+                        remember("action=hold; accepted=$ok; duration_ms=$duration")
+                    }
                 }
             }
             else -> remember("action=wait; reason=${decision.optString("reason", "model_wait")}")
@@ -138,8 +163,10 @@ class GameControlService : AccessibilityService() {
                 ${GameLearningEngine.learningContext(this, gameType)}
                 Stuck-frame count: $stuckFrames.
                 Return ONLY one JSON object:
-                {"action":"tap|swipe|wait","x":0.0,"y":0.0,"direction":"left|right","reason":"short explanation"}
-                For tap, x and y must be normalized from 0.0 to 1.0 relative to image dimensions.
+                {"action":"tap|hold|swipe|joystick|wait","x":0.0,"y":0.0,"x2":0.0,"y2":0.0,"duration_ms":250,"reason":"short explanation"}
+                All x/y coordinates must be normalized from 0.0 to 1.0 relative to screenshot dimensions.
+                tap: brief touch at x,y. hold: press at x,y for duration_ms (100-1800).
+                swipe: drag from x,y to x2,y2 (80-1200 ms). joystick: drag a virtual stick from x,y to x2,y2 (80-900 ms).
                 Use wait when uncertain, on menus/dialogs you cannot safely interpret, or when repeated actions made no progress.
                 Never invent UI coordinates. Do not repeat the same action when the screen is unchanged.
             """.trimIndent()
@@ -175,6 +202,25 @@ class GameControlService : AccessibilityService() {
         }
     }
 
+    private fun normalizedCoordinate(decision: JSONObject, key: String, fallback: Float): Float {
+        val value = decision.optDouble(key, fallback.toDouble()).toFloat()
+        return if (value.isFinite() && value in 0f..1f) value else fallback
+    }
+
+    /** Sends a bounded drag gesture using normalized screen coordinates. */
+    private fun performPathGesture(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long): Boolean {
+        if (!userEnabled || durationMs !in 80L..1200L) return false
+        if (listOf(startX, startY, endX, endY).any { !it.isFinite() || it !in 0f..1f }) return false
+        val metrics = resources.displayMetrics
+        val path = Path().apply {
+            moveTo(startX * metrics.widthPixels, startY * metrics.heightPixels)
+            lineTo(endX * metrics.widthPixels, endY * metrics.heightPixels)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
     private fun remember(entry: String) {
         synchronized(history) {
             if (history.size >= HISTORY_LIMIT) history.removeFirst()
