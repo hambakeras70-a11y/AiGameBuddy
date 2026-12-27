@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 private fun AiGameBuddyScreen(activity: Activity) {
     var status by remember { mutableStateOf("Siap. Aktifkan izin sebelum memulai.") }
     var selectedGameType by remember { mutableStateOf("general") }
-    var trainingMode by remember { mutableStateOf(true) }
+    var trainingMode by remember { mutableStateOf(false) }
     var experienceCount by remember { mutableStateOf(GameLearningEngine.experienceCount(activity)) }
     var instruction by remember { mutableStateOf("Amati layar dan tunggu instruksi.") }
     var activeCommand by remember { mutableStateOf("Belum ada perintah suara.") }
