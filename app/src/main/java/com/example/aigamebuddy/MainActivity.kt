@@ -235,12 +235,21 @@ private fun AiGameBuddyScreen(activity: Activity) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Perintah Suara Bahasa Indonesia") }
                 Button(onClick = {
-                    GameControlService.instance?.setStrategy(instruction)
-                    GameControlService.instance?.setGameType(selectedGameType)
-                    GameControlService.instance?.setTrainingMode(trainingMode)
-                    GameControlService.instance?.startAutopilot()
-                    experienceCount = GameLearningEngine.experienceCount(activity)
-                    status = if (trainingMode) "Mode belajar aktif: AI menganalisis tanpa mengirim gestur." else "Mode mandiri aktif. Pastikan izin dan proxy Vision AI sudah siap."
+                    val controlService = GameControlService.instance
+                    if (controlService == null) {
+                        status = "Belum bisa mulai: aktifkan layanan aksesibilitas AiGameBuddy terlebih dahulu, lalu kembali ke aplikasi."
+                    } else {
+                        controlService.setStrategy(instruction)
+                        controlService.setGameType(selectedGameType)
+                        controlService.setTrainingMode(trainingMode)
+                        controlService.startAutopilot()
+                        experienceCount = GameLearningEngine.experienceCount(activity)
+                        status = if (trainingMode) {
+                            "Loop mode belajar dimulai. AI menganalisis tanpa mengirim gestur."
+                        } else {
+                            "Loop mode mandiri dimulai. Pastikan tangkap layar, endpoint HTTPS, dan token proxy sudah aktif."
+                        }
+                    }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Ambil Alih Main") }
                 OutlinedButton(onClick = {
                     GameControlService.instance?.stopAutopilot()
