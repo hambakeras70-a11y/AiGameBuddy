@@ -23,6 +23,7 @@ class GameControlService : AccessibilityService() {
     @Volatile private var loopThread: Thread? = null
     private var previousDigest: String? = null
     private var stuckFrames = 0
+    @Volatile private var lastVisionFailureReason = "vision_not_checked"
     private val history = ArrayDeque<String>()
     private val http = OkHttpClient.Builder()
         .callTimeout(12, TimeUnit.SECONDS)
@@ -85,7 +86,7 @@ class GameControlService : AccessibilityService() {
             return
         }
         val decision = requestVisionDecision(frame, endpoint, token) ?: run {
-            remember("fallback=wait; reason=vision_response_invalid")
+            remember("fallback=wait; reason=$lastVisionFailureReason")
             return
         }
         if (!userEnabled) return
@@ -176,6 +177,7 @@ class GameControlService : AccessibilityService() {
     }
 
     private fun requestVisionDecision(frame: ByteArray, endpoint: String, token: String): JSONObject? {
+        lastVisionFailureReason = "vision_request_failed"
         return try {
             val image = Base64.encodeToString(frame, Base64.NO_WRAP)
             val prompt = """
@@ -212,21 +214,62 @@ class GameControlService : AccessibilityService() {
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
-                val content = JSONObject(body).optJSONArray("choices")
-                    ?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
-                    ?: return null
+                if (!response.isSuccessful) {
+                    lastVisionFailureReason = when (response.code) {
+                        401, 403 -> "vision_auth_error_http_${response.code}"
+                        404 -> "vision_endpoint_not_found_http_404"
+                        429 -> "vision_rate_limited_http_429"
+                        in 500..599 -> "vision_server_error_http_${response.code}"
+                        else -> "vision_http_error_${response.code}"
+                    }
+                    remember("vision_request_failed; category=$lastVisionFailureReason")
+                    return null
+                }
+                val body = response.body?.string()
+                if (body.isNullOrBlank()) {
+                    lastVisionFailureReason = "vision_empty_response"
+                    remember("vision_request_failed; category=$lastVisionFailureReason")
+                    return null
+                }
+                val content = try {
+                    JSONObject(body).optJSONArray("choices")
+                        ?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
+                } catch (_: Exception) { null }
+                if (content.isNullOrBlank()) {
+                    lastVisionFailureReason = "vision_response_format_invalid"
+                    remember("vision_request_failed; category=$lastVisionFailureReason")
+                    return null
+                }
                 val cleaned = content.trim().removePrefix("```json").removePrefix("```")
                     .removeSuffix("```").trim()
-                val parsed = JSONObject(cleaned)
-                if (parsed.optString("action") !in setOf("tap", "hold", "swipe", "joystick", "wait")) null else parsed
+                val parsed = try { JSONObject(cleaned) } catch (_: Exception) {
+                    lastVisionFailureReason = "vision_json_invalid"
+                    remember("vision_request_failed; category=$lastVisionFailureReason")
+                    return null
+                }
+                if (parsed.optString("action") !in setOf("tap", "hold", "swipe", "joystick", "wait")) {
+                    lastVisionFailureReason = "vision_action_invalid"
+                    remember("vision_request_failed; category=$lastVisionFailureReason")
+                    null
+                } else {
+                    lastVisionFailureReason = "none"
+                    parsed
+                }
             }
+        } catch (_: java.net.SocketTimeoutException) {
+            lastVisionFailureReason = "vision_timeout"
+            remember("vision_request_failed; category=$lastVisionFailureReason")
+            null
+        } catch (_: java.net.UnknownHostException) {
+            lastVisionFailureReason = "vision_dns_or_network_error"
+            remember("vision_request_failed; category=$lastVisionFailureReason")
+            null
         } catch (_: Exception) {
+            lastVisionFailureReason = "vision_connection_or_request_error"
+            remember("vision_request_failed; category=$lastVisionFailureReason")
             null
         }
     }
-
     private fun normalizedCoordinate(decision: JSONObject, key: String, fallback: Float): Float {
         val value = decision.optDouble(key, fallback.toDouble()).toFloat()
         return if (value.isFinite() && value in 0f..1f) value else fallback
