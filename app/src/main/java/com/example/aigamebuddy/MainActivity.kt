@@ -261,14 +261,15 @@ private fun AiGameBuddyScreen(activity: Activity) {
                     val frameReady = ScreenCaptureService.getLatestFrameBase64() != null
                     val endpointReady = proxyEndpoint.trim().startsWith("https://")
                     val tokenReady = proxyToken.isNotBlank()
-                    readinessChecks = listOf(
+                    val checks = listOf(
                         if (accessibilityReady) "OK • Layanan aksesibilitas aktif" else "BELUM • Aktifkan layanan aksesibilitas AiGameBuddy",
                         if (frameReady) "OK • Frame layar tersedia" else "BELUM • Berikan izin tangkap layar dan tunggu frame",
                         if (endpointReady) "OK • Endpoint memakai HTTPS" else "BELUM • Isi endpoint HTTPS Worker",
                         if (tokenReady) "OK • Token proxy terisi" else "BELUM • Isi token akses proxy",
                         if (GameControlService.instance != null) "OK • Layanan kontrol terhubung" else "BELUM • Layanan kontrol belum terhubung"
                     )
-                    status = if (readinessChecks.all { it.startsWith("OK") }) {
+                    readinessChecks = checks
+                    status = if (checks.all { it.startsWith("OK") }) {
                         "Pemeriksaan lokal lengkap. Koneksi server tetap perlu diuji melalui log AI."
                     } else {
                         "Masih ada prasyarat lokal yang belum terpenuhi."
