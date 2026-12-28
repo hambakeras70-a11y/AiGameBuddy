@@ -33,7 +33,20 @@ class ScreenCaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        saveDiagnosticStage("service_created")
+    }
+
+    private fun saveDiagnosticStage(stage: String) {
+        getSharedPreferences("capture_diagnostics", MODE_PRIVATE).edit()
+            .putString("last_stage", stage)
+            .putLong("last_stage_at", System.currentTimeMillis())
+            .apply()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        saveDiagnosticStage("on_start_command")
         if (intent?.action == ACTION_STOP) {
             stopCapture()
             stopSelf()
@@ -45,7 +58,9 @@ class ScreenCaptureService : Service() {
         try {
             // On Android 14+, this service must become a mediaProjection foreground
             // service after consent and before getMediaProjection().
+            saveDiagnosticStage("before_start_foreground")
             startAsForeground()
+            saveDiagnosticStage("foreground_started")
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             if (resultCode != android.app.Activity.RESULT_OK) {
                 throw IllegalArgumentException("Izin layar tidak valid (resultCode=$resultCode)")
@@ -55,10 +70,12 @@ class ScreenCaptureService : Service() {
             } else {
                 @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)
             } ?: throw IllegalArgumentException("Data izin layar kosong")
+            saveDiagnosticStage("before_get_media_projection")
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("MediaProjection tidak tersedia")
             projection = activeProjection
+            saveDiagnosticStage("media_projection_created")
             activeProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
                     // The system already stopped projection; avoid calling stop() recursively.
@@ -73,6 +90,7 @@ class ScreenCaptureService : Service() {
             val width = metrics.widthPixels.coerceAtLeast(1)
             val height = metrics.heightPixels.coerceAtLeast(1)
 
+            saveDiagnosticStage("before_image_reader")
             captureThread = HandlerThread("AiGameBuddyFrameCapture").also { it.start() }
             captureHandler = Handler(captureThread!!.looper)
             imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
@@ -89,15 +107,19 @@ class ScreenCaptureService : Service() {
                 }
             }, captureHandler)
 
+            saveDiagnosticStage("before_virtual_display")
             virtualDisplay = activeProjection.createVirtualDisplay(
                 "AiGameBuddyCapture", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, captureHandler
             ) ?: throw IllegalStateException("VirtualDisplay gagal dibuat")
+            saveDiagnosticStage("capture_started_waiting_for_frame")
             return START_NOT_STICKY
         } catch (error: Exception) {
             val detail = "${error.javaClass.simpleName}: ${error.message ?: "tanpa pesan"}"
             getSharedPreferences("capture_diagnostics", MODE_PRIVATE).edit()
-                .putString("last_error", detail).putLong("last_error_at", System.currentTimeMillis()).apply()
+                .putString("last_error", detail)
+                .putString("last_stage", "exception: $detail")
+                .putLong("last_error_at", System.currentTimeMillis()).apply()
             android.util.Log.e("AiGameBuddy", "Gagal memulai screen capture: $detail", error)
             releaseCaptureResources(stopProjection = true)
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
@@ -198,6 +220,9 @@ class ScreenCaptureService : Service() {
 
         fun getLastError(context: android.content.Context): String? =
             context.getSharedPreferences("capture_diagnostics", MODE_PRIVATE).getString("last_error", null)
+
+        fun getLastStage(context: android.content.Context): String? =
+            context.getSharedPreferences("capture_diagnostics", MODE_PRIVATE).getString("last_stage", null)
 
         private val latestFrameBase64 = AtomicReference<String?>(null)
         private val latestFrameBytes = AtomicReference<ByteArray?>(null)
