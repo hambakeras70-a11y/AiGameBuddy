@@ -49,43 +49,55 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)
         } ?: run { stopSelf(); return START_NOT_STICKY }
 
-        startAsForeground()
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = manager.getMediaProjection(resultCode, data)
-        projection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                stopCapture()
-                stopSelf()
-            }
-        }, Handler(mainLooper))
+        try {
+            // Promote this service before requesting the MediaProjection token.
+            startAsForeground()
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val activeProjection = manager.getMediaProjection(resultCode, data)
+                ?: throw IllegalStateException("MediaProjection tidak tersedia")
+            projection = activeProjection
+            activeProjection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    // The system already stopped projection; avoid calling stop() recursively.
+                    releaseCaptureResources(stopProjection = false)
+                    stopSelf()
+                }
+            }, Handler(mainLooper))
 
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels.coerceAtLeast(1)
-        val height = metrics.heightPixels.coerceAtLeast(1)
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+            val width = metrics.widthPixels.coerceAtLeast(1)
+            val height = metrics.heightPixels.coerceAtLeast(1)
 
-        captureThread = HandlerThread("AiGameBuddyFrameCapture").also { it.start() }
-        captureHandler = Handler(captureThread!!.looper)
-        imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
-        imageReader?.setOnImageAvailableListener({ reader ->
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val jpegBytes = imageToJpegBytes(image)
-                latestFrameBytes.set(jpegBytes)
-                latestFrameBase64.set(Base64.encodeToString(jpegBytes, Base64.NO_WRAP))
-            } catch (_: Exception) {
-                // Keep the last successfully encoded frame.
-            } finally {
-                image.close()
-            }
-        }, captureHandler)
+            captureThread = HandlerThread("AiGameBuddyFrameCapture").also { it.start() }
+            captureHandler = Handler(captureThread!!.looper)
+            imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
+            imageReader?.setOnImageAvailableListener({ reader ->
+                val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val jpegBytes = imageToJpegBytes(image)
+                    latestFrameBytes.set(jpegBytes)
+                    latestFrameBase64.set(Base64.encodeToString(jpegBytes, Base64.NO_WRAP))
+                } catch (error: Exception) {
+                    android.util.Log.w("AiGameBuddy", "Gagal mengolah frame layar", error)
+                } finally {
+                    image.close()
+                }
+            }, captureHandler)
 
-        virtualDisplay = projection?.createVirtualDisplay(
-            "AiGameBuddyCapture", width, height, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, captureHandler
-        )
-        return START_NOT_STICKY
+            virtualDisplay = activeProjection.createVirtualDisplay(
+                "AiGameBuddyCapture", width, height, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, captureHandler
+            ) ?: throw IllegalStateException("VirtualDisplay gagal dibuat")
+            return START_NOT_STICKY
+        } catch (error: Exception) {
+            android.util.Log.e("AiGameBuddy", "Gagal memulai screen capture", error)
+            releaseCaptureResources(stopProjection = true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
     }
 
     private fun imageToJpegBytes(image: Image): ByteArray {
@@ -142,6 +154,10 @@ class ScreenCaptureService : Service() {
     }
 
     private fun stopCapture() {
+        releaseCaptureResources(stopProjection = true)
+    }
+
+    private fun releaseCaptureResources(stopProjection: Boolean) {
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.setOnImageAvailableListener(null, null)
@@ -150,8 +166,13 @@ class ScreenCaptureService : Service() {
         captureHandler = null
         captureThread?.quitSafely()
         captureThread = null
-        projection?.stop()
+        val oldProjection = projection
         projection = null
+        if (stopProjection) {
+            try { oldProjection?.stop() } catch (error: Exception) {
+                android.util.Log.w("AiGameBuddy", "Gagal menghentikan MediaProjection", error)
+            }
+        }
         latestFrameBase64.set(null)
         latestFrameBytes.set(null)
     }
