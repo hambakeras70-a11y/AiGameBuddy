@@ -42,16 +42,19 @@ class ScreenCaptureService : Service() {
         if (intent?.action != ACTION_START) return START_NOT_STICKY
         if (projection != null) return START_NOT_STICKY
 
-        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-        val data: Intent = if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)
-        } ?: run { stopSelf(); return START_NOT_STICKY }
-
         try {
-            // Promote this service before requesting the MediaProjection token.
+            // On Android 14+, this service must become a mediaProjection foreground
+            // service after consent and before getMediaProjection().
             startAsForeground()
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            if (resultCode != android.app.Activity.RESULT_OK) {
+                throw IllegalArgumentException("Izin layar tidak valid (resultCode=$resultCode)")
+            }
+            val data: Intent = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_DATA)
+            } ?: throw IllegalArgumentException("Data izin layar kosong")
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("MediaProjection tidak tersedia")
@@ -92,9 +95,12 @@ class ScreenCaptureService : Service() {
             ) ?: throw IllegalStateException("VirtualDisplay gagal dibuat")
             return START_NOT_STICKY
         } catch (error: Exception) {
-            android.util.Log.e("AiGameBuddy", "Gagal memulai screen capture", error)
+            val detail = "${error.javaClass.simpleName}: ${error.message ?: "tanpa pesan"}"
+            getSharedPreferences("capture_diagnostics", MODE_PRIVATE).edit()
+                .putString("last_error", detail).putLong("last_error_at", System.currentTimeMillis()).apply()
+            android.util.Log.e("AiGameBuddy", "Gagal memulai screen capture: $detail", error)
             releaseCaptureResources(stopProjection = true)
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -189,6 +195,9 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.example.aigamebuddy.capture.STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "projection_data"
+
+        fun getLastError(context: android.content.Context): String? =
+            context.getSharedPreferences("capture_diagnostics", MODE_PRIVATE).getString("last_error", null)
 
         private val latestFrameBase64 = AtomicReference<String?>(null)
         private val latestFrameBytes = AtomicReference<ByteArray?>(null)
