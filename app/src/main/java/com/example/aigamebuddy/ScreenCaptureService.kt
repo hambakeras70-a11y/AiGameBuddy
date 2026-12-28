@@ -95,15 +95,31 @@ class ScreenCaptureService : Service() {
             captureHandler = Handler(captureThread!!.looper)
             imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
             imageReader?.setOnImageAvailableListener({ reader ->
-                val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                var image: Image? = null
                 try {
-                    val jpegBytes = imageToJpegBytes(image)
+                    // acquireLatestImage() juga harus berada di dalam try: beberapa perangkat
+                    // dapat melempar exception saat buffer belum siap atau reader ditutup.
+                    image = reader.acquireLatestImage()
+                    if (image == null) return@setOnImageAvailableListener
+
+                    val jpegBytes = imageToJpegBytes(image!!)
                     latestFrameBytes.set(jpegBytes)
                     latestFrameBase64.set(Base64.encodeToString(jpegBytes, Base64.NO_WRAP))
+                    saveDiagnosticStage("first_frame_received")
                 } catch (error: Exception) {
-                    android.util.Log.w("AiGameBuddy", "Gagal mengolah frame layar", error)
+                    val detail = "${error.javaClass.simpleName}: ${error.message ?: "tanpa pesan"}"
+                    getSharedPreferences("capture_diagnostics", MODE_PRIVATE).edit()
+                        .putString("last_error", "Frame capture: $detail")
+                        .putString("last_stage", "frame_callback_error: $detail")
+                        .putLong("last_error_at", System.currentTimeMillis())
+                        .apply()
+                    android.util.Log.e("AiGameBuddy", "Gagal mengambil atau mengolah frame layar: $detail", error)
                 } finally {
-                    image.close()
+                    try {
+                        image?.close()
+                    } catch (closeError: Exception) {
+                        android.util.Log.w("AiGameBuddy", "Gagal menutup image frame", closeError)
+                    }
                 }
             }, captureHandler)
 
