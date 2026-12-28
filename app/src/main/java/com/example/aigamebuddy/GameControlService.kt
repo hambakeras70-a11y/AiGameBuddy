@@ -90,14 +90,21 @@ class GameControlService : AccessibilityService() {
         }
         if (!userEnabled) return
 
-        decision.optJSONObject("scene")?.let { scene ->
-            val player = scene.optString("player", "unknown").take(100)
-            val gameState = scene.optString("game_state", "unknown").take(60)
-            val enemies = scene.optJSONArray("enemies")?.length() ?: 0
-            val obstacles = scene.optJSONArray("obstacles")?.length() ?: 0
-            val targets = scene.optJSONArray("targets")?.length() ?: 0
-            val buttons = scene.optJSONArray("ui_buttons")?.length() ?: 0
+        val scene = decision.optJSONObject("scene")
+        val gameState = scene?.optString("game_state", "unknown")?.lowercase() ?: "unknown"
+        scene?.let {
+            val player = it.optString("player", "unknown").take(100)
+            val enemies = it.optJSONArray("enemies")?.length() ?: 0
+            val obstacles = it.optJSONArray("obstacles")?.length() ?: 0
+            val targets = it.optJSONArray("targets")?.length() ?: 0
+            val buttons = it.optJSONArray("ui_buttons")?.length() ?: 0
             remember("scene_state=$gameState; player=$player; enemies=$enemies; obstacles=$obstacles; targets=$targets; buttons=$buttons")
+        }
+
+        // Never send gestures when the model identifies a terminal, paused, or loading screen.
+        if (gameState in setOf("won", "lost", "paused", "loading")) {
+            remember("fallback=wait; reason=scene_state_$gameState")
+            return
         }
 
         val selectedAction = decision.optString("action", "wait").lowercase()
@@ -110,16 +117,16 @@ class GameControlService : AccessibilityService() {
 
         when (selectedAction) {
             "tap" -> {
-                val x = decision.optDouble("x", -1.0).toFloat()
-                val y = decision.optDouble("y", -1.0).toFloat()
-                val metrics = resources.displayMetrics
-                val px = if (x in 0f..1f) x * metrics.widthPixels else x
-                val py = if (y in 0f..1f) y * metrics.heightPixels else y
+                val x = normalizedCoordinate(decision, "x", -1f)
+                val y = normalizedCoordinate(decision, "y", -1f)
                 if (stuckFrames >= STUCK_LIMIT) {
                     remember("fallback=wait; reason=screen_stuck")
+                } else if (x < 0f || y < 0f) {
+                    remember("fallback=wait; reason=invalid_tap_coordinates")
                 } else {
+                    val metrics = resources.displayMetrics
                     GameLearningEngine.recordAction(this, gameType, "tap", decisionReason, digest)
-                    val ok = tap(px, py)
+                    val ok = tap(x * metrics.widthPixels, y * metrics.heightPixels)
                     remember("action=tap; accepted=$ok; reason=${decision.optString("reason")}")
                 }
             }
