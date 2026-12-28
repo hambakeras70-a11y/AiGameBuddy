@@ -3,6 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val stableKeystoreFile = file("stable-upload.jks")
+val stableStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val stableKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val stableKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val hasStableSigning = stableKeystoreFile.exists() &&
+    !stableStorePassword.isNullOrBlank() &&
+    !stableKeyAlias.isNullOrBlank() &&
+    !stableKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.example.aigamebuddy"
     compileSdk = 35
@@ -10,8 +19,23 @@ android {
         applicationId = "com.example.aigamebuddy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
+    }
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = stableKeystoreFile
+                storePassword = stableStorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (hasStableSigning) signingConfig = signingConfigs.getByName("stable")
+        }
     }
     buildFeatures {
         compose = true
