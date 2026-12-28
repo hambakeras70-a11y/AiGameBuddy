@@ -29,7 +29,7 @@ class GameControlService : AccessibilityService() {
         .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; AppDiagnosticLog.record(this, "accessibility_service_connected") }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() { stopAutopilot() }
 
@@ -45,6 +45,7 @@ class GameControlService : AccessibilityService() {
     fun setGameType(value: String) { gameType = value.take(40).ifBlank { "general" } }
 
     fun startAutopilot() {
+        AppDiagnosticLog.record(this, "autopilot_start_requested; training=$trainingMode; game=$gameType")
         userEnabled = true
         if (loopRunning) return
         loopRunning = true
@@ -64,6 +65,7 @@ class GameControlService : AccessibilityService() {
     }
 
     fun stopAutopilot() {
+        AppDiagnosticLog.record(this, "autopilot_stopped")
         userEnabled = false
         loopRunning = false
         loopThread?.interrupt()
@@ -301,6 +303,7 @@ class GameControlService : AccessibilityService() {
         synchronized(history) {
             if (history.size >= HISTORY_LIMIT) history.removeFirst()
             history.addLast("${System.currentTimeMillis()}:$entry")
+            AppDiagnosticLog.record(this@GameControlService, "ai: $entry")
         }
     }
 
