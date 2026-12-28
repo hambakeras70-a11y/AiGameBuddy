@@ -262,6 +262,9 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 }, modifier = Modifier.fillMaxWidth()) { Text("STOP") }
                 Text("Perintah suara terakhir: $activeCommand")
                 Text("Status: $status")
+                ScreenCaptureService.getLastError(activity)?.let { error ->
+                    Text("Diagnostik terakhir perekam layar: $error", color = MaterialTheme.colorScheme.error)
+                }
                 Text("Frame tersedia: ${if (ScreenCaptureService.getLatestFrameBase64() != null) "Ya" else "Belum"}")
                 OutlinedButton(onClick = {
                     val enabledServices = Settings.Secure.getString(
