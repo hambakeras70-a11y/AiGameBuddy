@@ -3,7 +3,10 @@ package com.example.aigamebuddy
 import android.app.Activity
 import android.content.Context
 import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.widget.Toast
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
@@ -45,15 +48,18 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var lingUltimateUsed by remember { mutableStateOf(false) }
     var recentLogs by remember { mutableStateOf(emptyList<String>()) }
     var readinessChecks by remember { mutableStateOf(emptyList<String>()) }
+    var diagnosticEvents by remember { mutableStateOf(emptyList<String>()) }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            AppDiagnosticLog.record(activity, "screen_capture_permission_granted")
             val serviceIntent = Intent(activity, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_START
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
             }
             try {
+                AppDiagnosticLog.record(activity, "screen_capture_service_start_requested")
                 androidx.core.content.ContextCompat.startForegroundService(activity, serviceIntent)
                 status = "Izin diterima. Layanan perekam layar sedang dimulai."
             } catch (error: Exception) {
@@ -63,9 +69,10 @@ private fun AiGameBuddyScreen(activity: Activity) {
                     .putString("last_stage", "activity_start_service_failed: $detail")
                     .putLong("last_error_at", System.currentTimeMillis())
                     .apply()
+                AppDiagnosticLog.record(activity, "screen_capture_service_start_error=$detail")
                 status = "Gagal menjalankan layanan perekam: $detail"
             }
-        } else status = "Izin tangkap layar dibatalkan."
+        } else { AppDiagnosticLog.record(activity, "screen_capture_permission_denied_or_cancelled"); status = "Izin tangkap layar dibatalkan." }
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -107,6 +114,40 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 }
             }
         } else status = "Perintah suara tidak terdeteksi."
+    }
+
+    fun createDiagnosticReport(): String {
+        val prefs = activity.getSharedPreferences("capture_diagnostics", Context.MODE_PRIVATE)
+        val captureError = prefs.getString("last_error", "Tidak ada") ?: "Tidak ada"
+        val captureStage = prefs.getString("last_stage", "Belum tersedia") ?: "Belum tersedia"
+        val aiHistory = GameControlService.instance?.getRecentHistory()?.takeLast(50).orEmpty()
+        val events = AppDiagnosticLog.recent(activity, 100)
+        val frameAvailable = ScreenCaptureService.getLatestFrameBytes() != null
+        return buildString {
+            appendLine("AIGAMEBUDDY - LAPORAN DIAGNOSTIK")
+            appendLine("Versi: ${BuildConfig.VERSION_NAME}")
+            appendLine("Waktu laporan: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date())}")
+            appendLine("Status aplikasi: $status")
+            appendLine("Frame tersedia: $frameAvailable")
+            appendLine("Tahap capture terakhir: $captureStage")
+            appendLine("Error capture terakhir: $captureError")
+            appendLine("Kategori game: $selectedGameType | Mode belajar: $trainingMode")
+            appendLine("Endpoint HTTPS terisi: ${proxyEndpoint.trim().startsWith("https://")}")
+            appendLine("Token proxy terisi: ${proxyToken.isNotBlank()}")
+            appendLine()
+            appendLine("PEMERIKSAAN KESIAPAN")
+            readinessChecks.forEach { appendLine(it) }
+            appendLine()
+            appendLine("RIWAYAT AI TERBARU")
+            if (aiHistory.isEmpty()) appendLine("Belum ada riwayat AI di sesi ini.")
+            else aiHistory.forEach { appendLine(it) }
+            appendLine()
+            appendLine("RIWAYAT KEJADIAN PERANGKAT")
+            if (events.isEmpty()) appendLine("Belum ada kejadian tercatat.")
+            else events.forEach { appendLine(it) }
+            appendLine()
+            appendLine("Catatan privasi: token proxy dan isi gambar layar tidak disertakan.")
+        }
     }
 
     MaterialTheme {
@@ -323,6 +364,33 @@ private fun AiGameBuddyScreen(activity: Activity) {
                                 Text(entry.substringAfter(":"), style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("LAPORAN DIAGNOSTIK", style = MaterialTheme.typography.titleMedium)
+                        Text("Catat kejadian, error tangkap layar, dan keputusan AI. Salin atau bagikan laporan ini ke ChatGPT saat ada masalah.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = {
+                            val report = createDiagnosticReport()
+                            val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("AiGameBuddy diagnostic report", report))
+                            Toast.makeText(activity, "Laporan diagnostik disalin. Tempelkan di chat ChatGPT.", Toast.LENGTH_LONG).show()
+                            AppDiagnosticLog.record(activity, "diagnostic_report_copied")
+                        }, modifier = Modifier.fillMaxWidth()) { Text("SALIN LAPORAN UNTUK CHATGPT") }
+                        OutlinedButton(onClick = {
+                            val report = createDiagnosticReport()
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "Laporan Diagnostik AiGameBuddy")
+                                putExtra(Intent.EXTRA_TEXT, report)
+                            }
+                            activity.startActivity(Intent.createChooser(shareIntent, "Bagikan laporan diagnostik"))
+                            AppDiagnosticLog.record(activity, "diagnostic_report_share_opened")
+                        }, modifier = Modifier.fillMaxWidth()) { Text("BAGIKAN LAPORAN") }
+                        OutlinedButton(onClick = {
+                            diagnosticEvents = AppDiagnosticLog.recent(activity, 100).reversed()
+                        }, modifier = Modifier.fillMaxWidth()) { Text("LIHAT RIWAYAT KEJADIAN") }
+                        diagnosticEvents.take(30).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 Text("Model Vision AI: ${BuildConfig.VISION_MODEL_NAME}")
