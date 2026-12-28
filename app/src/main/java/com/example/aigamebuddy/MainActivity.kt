@@ -40,6 +40,7 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var lingScenario by remember { mutableStateOf("Serang") }
     var lingGuide by remember { mutableStateOf("Skill 1: dekati atau ambil posisi di tembok. Tunggu celah sebelum masuk.") }
     var lingUltimateUsed by remember { mutableStateOf(false) }
+    var recentLogs by remember { mutableStateOf(emptyList<String>()) }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -249,6 +250,21 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Text("Perintah suara terakhir: $activeCommand")
                 Text("Status: $status")
                 Text("Frame tersedia: ${if (ScreenCaptureService.getLatestFrameBase64() != null) "Ya" else "Belum"}")
+                OutlinedButton(onClick = {
+                    recentLogs = GameControlService.instance?.getRecentHistory()?.takeLast(8)?.reversed() ?: emptyList()
+                    experienceCount = GameLearningEngine.experienceCount(activity)
+                    status = if (recentLogs.isEmpty()) "Belum ada log keputusan AI. Pastikan layanan aksesibilitas aktif dan autopilot sudah dijalankan." else "Log keputusan AI diperbarui."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Periksa Log AI Terbaru") }
+                if (recentLogs.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("DIAGNOSTIK KEPUTUSAN AI", style = MaterialTheme.typography.titleSmall)
+                            recentLogs.forEach { entry ->
+                                Text(entry.substringAfter(":"), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
                 Text("Model Vision AI: ${BuildConfig.VISION_MODEL_NAME}")
                 Text("Token proxy disimpan terenkripsi menggunakan Android Keystore. Endpoint dan token wajib diisi sebelum AI dapat bertindak.")
             }
