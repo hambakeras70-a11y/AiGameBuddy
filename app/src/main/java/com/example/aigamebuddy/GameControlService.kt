@@ -73,10 +73,18 @@ class GameControlService : AccessibilityService() {
     private fun processFrame(frame: ByteArray) {
         val digest = MessageDigest.getInstance("SHA-256").digest(frame)
             .joinToString("") { "%02x".format(it) }
-        if (digest == previousDigest) stuckFrames++ else stuckFrames = 0
+        val frameUnchanged = digest == previousDigest
+        if (frameUnchanged) stuckFrames++ else stuckFrames = 0
         previousDigest = digest
         val previousOutcome = GameLearningEngine.evaluateLatestAction(this, digest)
-        remember("frame_changed=${stuckFrames == 0}; stuck_count=$stuckFrames; previous_outcome=$previousOutcome")
+        remember("frame_changed=${!frameUnchanged}; stuck_count=$stuckFrames; previous_outcome=$previousOutcome")
+
+        // An identical screenshot contains no new visual information. Avoid paying for
+        // another Vision request and avoid repeating an action against a frozen frame.
+        if (frameUnchanged) {
+            remember("fallback=wait; reason=identical_frame_skipped_vision")
+            return
+        }
 
         // Without a configured, authenticated vision endpoint, never guess game actions.
         val endpoint = ProxyConfigStore.endpoint(this)
