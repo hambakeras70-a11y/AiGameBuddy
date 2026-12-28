@@ -2,6 +2,7 @@ package com.example.aigamebuddy
 
 import android.app.Activity
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -41,6 +42,7 @@ private fun AiGameBuddyScreen(activity: Activity) {
     var lingGuide by remember { mutableStateOf("Skill 1: dekati atau ambil posisi di tembok. Tunggu celah sebelum masuk.") }
     var lingUltimateUsed by remember { mutableStateOf(false) }
     var recentLogs by remember { mutableStateOf(emptyList<String>()) }
+    var readinessChecks by remember { mutableStateOf(emptyList<String>()) }
 
     val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -250,6 +252,36 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Text("Perintah suara terakhir: $activeCommand")
                 Text("Status: $status")
                 Text("Frame tersedia: ${if (ScreenCaptureService.getLatestFrameBase64() != null) "Ya" else "Belum"}")
+                OutlinedButton(onClick = {
+                    val enabledServices = Settings.Secure.getString(
+                        activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                    ).orEmpty()
+                    val serviceComponent = ComponentName(activity, GameControlService::class.java).flattenToString()
+                    val accessibilityReady = enabledServices.split(':').any { it.equals(serviceComponent, ignoreCase = true) }
+                    val frameReady = ScreenCaptureService.getLatestFrameBase64() != null
+                    val endpointReady = proxyEndpoint.trim().startsWith("https://")
+                    val tokenReady = proxyToken.isNotBlank()
+                    readinessChecks = listOf(
+                        if (accessibilityReady) "OK • Layanan aksesibilitas aktif" else "BELUM • Aktifkan layanan aksesibilitas AiGameBuddy",
+                        if (frameReady) "OK • Frame layar tersedia" else "BELUM • Berikan izin tangkap layar dan tunggu frame",
+                        if (endpointReady) "OK • Endpoint memakai HTTPS" else "BELUM • Isi endpoint HTTPS Worker",
+                        if (tokenReady) "OK • Token proxy terisi" else "BELUM • Isi token akses proxy",
+                        if (GameControlService.instance != null) "OK • Layanan kontrol terhubung" else "BELUM • Layanan kontrol belum terhubung"
+                    )
+                    status = if (readinessChecks.all { it.startsWith("OK") }) {
+                        "Pemeriksaan lokal lengkap. Koneksi server tetap perlu diuji melalui log AI."
+                    } else {
+                        "Masih ada prasyarat lokal yang belum terpenuhi."
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Periksa Kesiapan Sistem") }
+                if (readinessChecks.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("PEMERIKSAAN KESIAPAN", style = MaterialTheme.typography.titleSmall)
+                            readinessChecks.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
                 OutlinedButton(onClick = {
                     recentLogs = GameControlService.instance?.getRecentHistory()?.takeLast(8)?.reversed() ?: emptyList()
                     experienceCount = GameLearningEngine.experienceCount(activity)
