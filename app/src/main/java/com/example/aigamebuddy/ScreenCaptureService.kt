@@ -40,6 +40,7 @@ class ScreenCaptureService : Service() {
     }
 
     private fun saveDiagnosticStage(stage: String) {
+        AppDiagnosticLog.record(this, "capture_stage=$stage")
         getSharedPreferences("capture_diagnostics", MODE_PRIVATE).edit()
             .putString("last_stage", stage)
             .putLong("last_stage_at", System.currentTimeMillis())
@@ -114,6 +115,7 @@ class ScreenCaptureService : Service() {
                         .putString("last_stage", "frame_callback_error: $detail")
                         .putLong("last_error_at", System.currentTimeMillis())
                         .apply()
+                    AppDiagnosticLog.record(this, "frame_callback_error=$detail")
                     android.util.Log.e("AiGameBuddy", "Gagal mengambil atau mengolah frame layar: $detail", error)
                 } finally {
                     try {
@@ -137,6 +139,7 @@ class ScreenCaptureService : Service() {
                 .putString("last_error", detail)
                 .putString("last_stage", "exception: $detail")
                 .putLong("last_error_at", System.currentTimeMillis()).apply()
+            AppDiagnosticLog.record(this, "capture_start_error=$detail")
             android.util.Log.e("AiGameBuddy", "Gagal memulai screen capture: $detail", error)
             releaseCaptureResources(stopProjection = true)
             try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
