@@ -101,9 +101,15 @@ class GameControlService : AccessibilityService() {
             remember("scene_state=$gameState; player=$player; enemies=$enemies; obstacles=$obstacles; targets=$targets; buttons=$buttons")
         }
 
-        // Never send gestures when the model identifies a terminal, paused, or loading screen.
-        if (gameState in setOf("won", "lost", "paused", "loading")) {
+        // Only act when the model explicitly recognizes active gameplay with adequate confidence.
+        // Menus, unknown scenes, terminal states, and uncertain detections remain observation-only.
+        val sceneConfidence = scene?.optDouble("confidence", 0.0)?.toFloat() ?: 0f
+        if (gameState != "playing") {
             remember("fallback=wait; reason=scene_state_$gameState")
+            return
+        }
+        if (!sceneConfidence.isFinite() || sceneConfidence < MIN_SCENE_CONFIDENCE) {
+            remember("fallback=wait; reason=low_scene_confidence; confidence=$sceneConfidence")
             return
         }
 
@@ -281,6 +287,7 @@ class GameControlService : AccessibilityService() {
     companion object {
         private const val LOOP_INTERVAL_MS = 1300L
         private const val STUCK_LIMIT = 3
+        private const val MIN_SCENE_CONFIDENCE = 0.60f
         private const val HISTORY_LIMIT = 50
         @Volatile var instance: GameControlService? = null
     }
