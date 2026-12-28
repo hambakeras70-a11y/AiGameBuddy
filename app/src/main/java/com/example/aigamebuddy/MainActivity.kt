@@ -53,8 +53,18 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
             }
-            androidx.core.content.ContextCompat.startForegroundService(activity, serviceIntent)
-            status = "Izin tangkap layar diberikan; menunggu frame pertama."
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(activity, serviceIntent)
+                status = "Izin diterima. Layanan perekam layar sedang dimulai."
+            } catch (error: Exception) {
+                val detail = "${error.javaClass.simpleName}: ${error.message ?: "tanpa pesan"}"
+                activity.getSharedPreferences("capture_diagnostics", Context.MODE_PRIVATE).edit()
+                    .putString("last_error", detail)
+                    .putString("last_stage", "activity_start_service_failed: $detail")
+                    .putLong("last_error_at", System.currentTimeMillis())
+                    .apply()
+                status = "Gagal menjalankan layanan perekam: $detail"
+            }
         } else status = "Izin tangkap layar dibatalkan."
     }
 
@@ -264,6 +274,9 @@ private fun AiGameBuddyScreen(activity: Activity) {
                 Text("Status: $status")
                 ScreenCaptureService.getLastError(activity)?.let { error ->
                     Text("Diagnostik terakhir perekam layar: $error", color = MaterialTheme.colorScheme.error)
+                }
+                ScreenCaptureService.getLastStage(activity)?.let { stage ->
+                    Text("Tahap terakhir perekam layar: $stage", color = MaterialTheme.colorScheme.secondary)
                 }
                 Text("Frame tersedia: ${if (ScreenCaptureService.getLatestFrameBase64() != null) "Ya" else "Belum"}")
                 OutlinedButton(onClick = {
