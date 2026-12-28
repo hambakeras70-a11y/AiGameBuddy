@@ -6,7 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.ImageFormat
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -93,7 +94,7 @@ class ScreenCaptureService : Service() {
             saveDiagnosticStage("before_image_reader")
             captureThread = HandlerThread("AiGameBuddyFrameCapture").also { it.start() }
             captureHandler = Handler(captureThread!!.looper)
-            imageReader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             imageReader?.setOnImageAvailableListener({ reader ->
                 var image: Image? = null
                 try {
@@ -145,40 +146,44 @@ class ScreenCaptureService : Service() {
     }
 
     private fun imageToJpegBytes(image: Image): ByteArray {
+        if (image.format != PixelFormat.RGBA_8888) {
+            throw IllegalStateException("Format frame tidak sesuai: ${image.format}, diharapkan RGBA_8888")
+        }
+
         val width = image.width
         val height = image.height
-        val yPlane = image.planes[0]
-        val uPlane = image.planes[1]
-        val vPlane = image.planes[2]
-        val nv21 = ByteArray(width * height + (width * height / 2))
-        var offset = 0
+        val plane = image.planes.firstOrNull()
+            ?: throw IllegalStateException("Plane RGBA tidak tersedia")
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val pixels = IntArray(width * height)
 
-        val yBuffer = yPlane.buffer
-        val yRowStride = yPlane.rowStride
-        val yPixelStride = yPlane.pixelStride
+        // ImageReader RGBA dapat memiliki padding di akhir setiap baris.
+        // Gunakan rowStride dan pixelStride agar aman untuk resolusi/perangkat berbeda.
         for (row in 0 until height) {
             for (col in 0 until width) {
-                nv21[offset++] = yBuffer.get(row * yRowStride + col * yPixelStride)
+                val index = row * rowStride + col * pixelStride
+                if (index + 3 >= buffer.limit()) {
+                    throw IllegalStateException("Buffer RGBA terlalu pendek pada ($col, $row)")
+                }
+                val red = buffer.get(index).toInt() and 0xff
+                val green = buffer.get(index + 1).toInt() and 0xff
+                val blue = buffer.get(index + 2).toInt() and 0xff
+                pixels[row * width + col] = android.graphics.Color.rgb(red, green, blue)
             }
         }
 
-        val chromaHeight = height / 2
-        val chromaWidth = width / 2
-        val uBuffer = uPlane.buffer
-        val vBuffer = vPlane.buffer
-        for (row in 0 until chromaHeight) {
-            for (col in 0 until chromaWidth) {
-                val vIndex = row * vPlane.rowStride + col * vPlane.pixelStride
-                val uIndex = row * uPlane.rowStride + col * uPlane.pixelStride
-                nv21[offset++] = vBuffer.get(vIndex)
-                nv21[offset++] = uBuffer.get(uIndex)
-            }
-        }
-
-        val yuvImage = android.graphics.YuvImage(nv21, ImageFormat.NV21, width, height, null)
+        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
         val output = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(android.graphics.Rect(0, 0, width, height), 55, output)
-        return output.toByteArray()
+        try {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 55, output)) {
+                throw IllegalStateException("Gagal mengompres frame menjadi JPEG")
+            }
+            return output.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun startAsForeground() {
