@@ -1,4 +1,4 @@
-name: Crash Strategy Backtest
+name: Crash Strategy Backtest (old vs new datasets)
 on:
   push:
     branches:
