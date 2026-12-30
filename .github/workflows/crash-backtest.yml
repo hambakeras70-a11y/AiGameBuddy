@@ -1,0 +1,31 @@
+name: Crash Strategy Backtest
+on:
+  push:
+    branches:
+      - simulasi-crash-200-rounds
+    paths:
+      - "simulation/**"
+      - ".github/workflows/crash-backtest.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run historical grid search
+        run: |
+          python simulation/crash_backtest.py | tee simulation/summary.txt
+      - name: Upload full results
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-backtest-results
+          path: |
+            simulation/simulation_results.csv
+            simulation/summary.txt
