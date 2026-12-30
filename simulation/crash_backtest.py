@@ -28,6 +28,16 @@ DESCENDING = [
 1.48,1.70,9.67,2.51,1.17,1.50,1.76,1.19,1.70,1.14
 ]
 
+# New user-supplied results, descending IDs 9941151..9941095.
+LATEST_57 = [
+2.57,2.56,1.23,2.67,2.51,33.49,4.39,3.51,3.91,2.94,
+2.62,4.42,1.49,4.51,1.38,1.29,1.11,1.34,1.72,1.14,
+3.16,1.16,2.35,12.25,17.52,2.74,1.87,1.01,4.10,1.53,
+1.77,3.48,3.18,7.41,3.79,1.05,23.22,1.54,2.51,2.07,
+4.13,12.63,4.19,1.37,2.98,1.74,1.03,2.11,60.28,1.04,
+2.24,1.51,4.11,4.77,5.00,1.84,6.29
+]
+
 START_ID, END_ID = 9940895, 9941094
 BANKROLL, BASE_BET, CASHOUT = 0.5, 0.009, 1.50
 OLD_BEST_PROFIT = 0.63465
@@ -72,54 +82,65 @@ def simulate(rounds, skip_n, threshold, increase):
 
 
 def main():
-    if len(DESCENDING) != 200:
-        raise SystemExit(f"Data error: expected 200 results, found {len(DESCENDING)}")
-    rounds = list(zip(range(END_ID, START_ID - 1, -1), DESCENDING))
-    rounds.reverse()
+    if len(DESCENDING) != 200 or len(LATEST_57) != 57:
+        raise SystemExit(f"Data error: old={len(DESCENDING)} (expected 200), latest={len(LATEST_57)} (expected 57)")
+    old_rounds = list(zip(range(END_ID, START_ID - 1, -1), DESCENDING))
+    old_rounds.reverse()
+    # New window is IDs 9940958..9941151 (194 rounds), sharing 137 rounds
+    # with the old sample. The first 57 results are newly supplied.
+    new_descending = LATEST_57 + DESCENDING[:137]
+    new_rounds = list(zip(range(9941151, 9940957, -1), new_descending))
+    new_rounds.reverse()
+    if len(new_rounds) != 194 or new_rounds[0][0] != 9940958 or new_rounds[-1][0] != 9941151:
+        raise SystemExit("New dataset ID range/count validation failed")
 
-    results = [
-        simulate(rounds, skip_n, cents / 100, increase)
-        for skip_n, cents, increase in product(range(1, 6), range(100, 151), (3, 4, 5))
-    ]
-    results.sort(key=lambda r: (r["profit"], r["completed"], -r["max_bet"]), reverse=True)
-    best = results[0]
+    configurations = list(product(range(1, 6), range(100, 151), (3, 4, 5)))
+    def grid(rounds):
+        rows = [simulate(rounds, n, cents / 100, factor)
+                for n, cents, factor in configurations]
+        rows.sort(key=lambda r: (r["profit"], r["completed"], -r["max_bet"]), reverse=True)
+        return rows
 
+    old_results, new_results = grid(old_rounds), grid(new_rounds)
     output = Path("simulation")
     output.mkdir(exist_ok=True)
-    with (output / "simulation_results.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(best.keys()))
-        writer.writeheader()
-        writer.writerows(results)
+    for filename, rows in (("old_200_results.csv", old_results), ("new_194_results.csv", new_results)):
+        with (output / filename).open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(rows)
 
-    print(f"DATA_ROUNDS={len(rounds)} IDs={rounds[0][0]}..{rounds[-1][0]}")
-    print(f"MODEL: bankroll={BANKROLL:.5f}, base_bet={BASE_BET:.5f}, cashout={CASHOUT:.2f}x")
-    print("LOSS progression: next stake = previous stake x 3/4/5; win resets to base bet.")
-    print("If crash < threshold on a bet round, skip the next N rounds.")
-    print(f"OLD_REFERENCE_PROFIT={OLD_BEST_PROFIT:.5f} SOL (different 194-round sample)")
-    print("\nTOP 15 COMBINATIONS")
-    for i, r in enumerate(results[:15], 1):
-        status = "COMPLETE" if r["completed"] else f"STOP@{r['stopped_at']}"
-        print(f"{i:02d}. profit={r['profit']:+.5f} balance={r['balance']:.5f} "
-              f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x increase={r['increase']}x "
-              f"bets={r['bets']} W/L={r['wins']}/{r['losses']} skips={r['skips']} "
-              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} {status}")
+    def report(label, rounds, rows):
+        print(f"\\n{label}: rounds={len(rounds)} IDs={rounds[0][0]}..{rounds[-1][0]}")
+        print("TOP 10")
+        for i, r in enumerate(rows[:10], 1):
+            status = "COMPLETE" if r["completed"] else f"STOP@{r['stopped_at']}"
+            print(f"{i:02d}. profit={r['profit']:+.5f} balance={r['balance']:.5f} "
+                  f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x factor={r['increase']}x "
+                  f"bets={r['bets']} W/L={r['wins']}/{r['losses']} skips={r['skips']} "
+                  f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} {status}")
+        print("BEST BY SKIP COUNT")
+        for n in range(1, 6):
+            r = max((x for x in rows if x["skip_n"] == n), key=lambda x: x["profit"])
+            print(f"skip={n}: profit={r['profit']:+.5f} threshold<{r['threshold']:.2f}x "
+                  f"factor={r['increase']}x max_bet={r['max_bet']:.5f} "
+                  f"{'COMPLETE' if r['completed'] else 'STOP'}")
+        print("BEST BY FACTOR")
+        for factor in (3, 4, 5):
+            r = max((x for x in rows if x["increase"] == factor), key=lambda x: x["profit"])
+            print(f"factor={factor}x: profit={r['profit']:+.5f} skip={r['skip_n']} "
+                  f"threshold<{r['threshold']:.2f}x max_bet={r['max_bet']:.5f} "
+                  f"{'COMPLETE' if r['completed'] else 'STOP'}")
+        return rows[0]
 
-    print("\nBEST BY SKIP COUNT")
-    for n in range(1, 6):
-        r = max((x for x in results if x["skip_n"] == n), key=lambda x: x["profit"])
-        print(f"skip={n}: profit={r['profit']:+.5f} balance={r['balance']:.5f} "
-              f"threshold<{r['threshold']:.2f}x increase={r['increase']}x "
-              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} "
-              f"{'COMPLETE' if r['completed'] else 'STOP'}")
+    print(f"MODEL: bankroll={BANKROLL:.5f} SOL, base_bet={BASE_BET:.5f} SOL, cashout={CASHOUT:.2f}x")
+    print("Grid: skip 1-5; threshold 1.00x-1.50x (0.01); loss progression 3x/4x/5x; 765 configs per dataset.")
+    old_best = report("OLD DATA", old_rounds, old_results)
+    new_best = report("NEW DATA", new_rounds, new_results)
+    print("\\nDIRECT COMPARISON (each dataset's best in-sample configuration)")
+    for label, best in (("OLD", old_best), ("NEW", new_best)):
+        print(f"{label}: profit={best['profit']:+.5f} balance={best['balance']:.5f} "
+              f"skip={best['skip_n']} threshold<{best['threshold']:.2f}x factor={best['increase']}x "
+              f"max_bet={best['max_bet']:.5f} complete={best['completed']}")
+    print("CAVEAT: these are separate historical windows; each best is selected on its own sample, not a forecast.")
 
-    print("\nBEST BY INCREASE FACTOR")
-    for factor in (3, 4, 5):
-        r = max((x for x in results if x["increase"] == factor), key=lambda x: x["profit"])
-        print(f"increase={factor}x: profit={r['profit']:+.5f} balance={r['balance']:.5f} "
-              f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x "
-              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} "
-              f"{'COMPLETE' if r['completed'] else 'STOP'}")
-
-
-if __name__ == "__main__":
-    main()
