@@ -28,29 +28,21 @@ DESCENDING = [
 1.48,1.70,9.67,2.51,1.17,1.50,1.76,1.19,1.70,1.14
 ]
 
-START_ID = 9940895
-END_ID = 9941094
-BANKROLL = 0.5
-BASE_BET = 0.009
-CASHOUT = 1.50
+START_ID, END_ID = 9940895, 9941094
+BANKROLL, BASE_BET, CASHOUT = 0.5, 0.009, 1.50
 OLD_BEST_PROFIT = 0.63465
 
 
-def simulate(rounds, skip_n, threshold, increase, base_bet=BASE_BET):
-    balance = BANKROLL
-    bet = base_bet
+def simulate(rounds, skip_n, threshold, increase):
+    balance, bet = BANKROLL, BASE_BET
     wins = losses = skips = bets = 0
-    lowest = balance
-    max_bet = 0.0
-    pause = 0
-    stopped_at = None
+    lowest, max_bet, pause, stopped_at = balance, 0.0, 0, None
 
     for game_id, crash in rounds:
         if pause:
             pause -= 1
             skips += 1
             continue
-
         if bet > balance + 1e-12:
             stopped_at = game_id
             break
@@ -60,7 +52,7 @@ def simulate(rounds, skip_n, threshold, increase, base_bet=BASE_BET):
         if crash >= CASHOUT:
             balance += bet * (CASHOUT - 1.0)
             wins += 1
-            bet = base_bet
+            bet = BASE_BET
         else:
             balance -= bet
             losses += 1
@@ -71,69 +63,62 @@ def simulate(rounds, skip_n, threshold, increase, base_bet=BASE_BET):
             pause = skip_n
 
     return {
-        "profit": balance - BANKROLL,
-        "balance": balance,
-        "bets": bets,
-        "wins": wins,
-        "losses": losses,
-        "skips": skips,
-        "max_bet": max_bet,
-        "lowest_balance": lowest,
-        "stopped_at": stopped_at,
-        "completed": stopped_at is None,
-        "skip_n": skip_n,
-        "threshold": threshold,
-        "increase": increase,
+        "profit": balance - BANKROLL, "balance": balance, "bets": bets,
+        "wins": wins, "losses": losses, "skips": skips,
+        "max_bet": max_bet, "lowest_balance": lowest,
+        "stopped_at": stopped_at, "completed": stopped_at is None,
+        "skip_n": skip_n, "threshold": threshold, "increase": increase,
     }
 
 
 def main():
     if len(DESCENDING) != 200:
         raise SystemExit(f"Data error: expected 200 results, found {len(DESCENDING)}")
-    rounds = [(game_id, value) for game_id, value in
-              zip(range(END_ID, START_ID - 1, -1), DESCENDING)]
-    rounds.reverse()  # chronological order: 9940895 -> 9941094
+    rounds = list(zip(range(END_ID, START_ID - 1, -1), DESCENDING))
+    rounds.reverse()
 
-    all_results = []
-    for skip_n, cents, increase in product(range(1, 6), range(100, 151), (3, 4, 5)):
-        result = simulate(rounds, skip_n, cents / 100.0, increase)
-        all_results.append(result)
+    results = [
+        simulate(rounds, skip_n, cents / 100, increase)
+        for skip_n, cents, increase in product(range(1, 6), range(100, 151), (3, 4, 5))
+    ]
+    results.sort(key=lambda r: (r["profit"], r["completed"], -r["max_bet"]), reverse=True)
+    best = results[0]
 
-    # Sort by profit, then completed runs, then lower peak stake.
-    all_results.sort(key=lambda r: (r["profit"], r["completed"], -r["max_bet"]), reverse=True)
-    best = all_results[0]
-
-    with open("simulation_results.csv", "w", newline="", encoding="utf-8") as f:
+    output = Path("simulation")
+    output.mkdir(exist_ok=True)
+    with (output / "simulation_results.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(best.keys()))
         writer.writeheader()
-        writer.writerows(all_results)
+        writer.writerows(results)
 
     print(f"DATA_ROUNDS={len(rounds)} IDs={rounds[0][0]}..{rounds[-1][0]}")
     print(f"MODEL: bankroll={BANKROLL:.5f}, base_bet={BASE_BET:.5f}, cashout={CASHOUT:.2f}x")
     print("LOSS progression: next stake = previous stake x 3/4/5; win resets to base bet.")
-    print("After a bet round with crash below threshold, skip the next N rounds.")
-    print(f"OLD_REFERENCE_PROFIT={OLD_BEST_PROFIT:.5f} SOL (from a different 194-round sample)")
+    print("If crash < threshold on a bet round, skip the next N rounds.")
+    print(f"OLD_REFERENCE_PROFIT={OLD_BEST_PROFIT:.5f} SOL (different 194-round sample)")
     print("\nTOP 15 COMBINATIONS")
-    for i, r in enumerate(all_results[:15], 1):
+    for i, r in enumerate(results[:15], 1):
         status = "COMPLETE" if r["completed"] else f"STOP@{r['stopped_at']}"
-        print(
-            f"{i:02d}. profit={r['profit']:+.5f} balance={r['balance']:.5f} "
-            f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x "
-            f"increase={r['increase']}x bets={r['bets']} W/L={r['wins']}/{r['losses']} "
-            f"skips={r['skips']} max_bet={r['max_bet']:.5f} "
-            f"low_balance={r['lowest_balance']:.5f} {status}"
-        )
+        print(f"{i:02d}. profit={r['profit']:+.5f} balance={r['balance']:.5f} "
+              f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x increase={r['increase']}x "
+              f"bets={r['bets']} W/L={r['wins']}/{r['losses']} skips={r['skips']} "
+              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} {status}")
 
     print("\nBEST BY SKIP COUNT")
     for n in range(1, 6):
-        r = max((x for x in all_results if x["skip_n"] == n),
-                key=lambda x: x["profit"])
-        print(
-            f"skip={n}: profit={r['profit']:+.5f} balance={r['balance']:.5f} "
-            f"threshold<{r['threshold']:.2f}x increase={r['increase']}x "
-            f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} "
-            f"{'COMPLETE' if r['completed'] else 'STOP'}"
-        )
+        r = max((x for x in results if x["skip_n"] == n), key=lambda x: x["profit"])
+        print(f"skip={n}: profit={r['profit']:+.5f} balance={r['balance']:.5f} "
+              f"threshold<{r['threshold']:.2f}x increase={r['increase']}x "
+              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} "
+              f"{'COMPLETE' if r['completed'] else 'STOP'}")
+
+    print("\nBEST BY INCREASE FACTOR")
+    for factor in (3, 4, 5):
+        r = max((x for x in results if x["increase"] == factor), key=lambda x: x["profit"])
+        print(f"increase={factor}x: profit={r['profit']:+.5f} balance={r['balance']:.5f} "
+              f"skip={r['skip_n']} threshold<{r['threshold']:.2f}x "
+              f"max_bet={r['max_bet']:.5f} low_balance={r['lowest_balance']:.5f} "
+              f"{'COMPLETE' if r['completed'] else 'STOP'}")
 
 
 if __name__ == "__main__":
