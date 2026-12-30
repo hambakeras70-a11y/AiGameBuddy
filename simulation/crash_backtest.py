@@ -144,3 +144,7 @@ def main():
               f"max_bet={best['max_bet']:.5f} complete={best['completed']}")
     print("CAVEAT: these are separate historical windows; each best is selected on its own sample, not a forecast.")
 
+
+
+if __name__ == "__main__":
+    main()
