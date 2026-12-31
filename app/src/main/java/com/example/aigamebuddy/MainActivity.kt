@@ -122,6 +122,9 @@ private fun AiGameBuddyScreen(activity: Activity) {
         val captureStage = prefs.getString("last_stage", "Belum tersedia") ?: "Belum tersedia"
         val aiHistory = GameControlService.instance?.getRecentHistory()?.takeLast(50).orEmpty()
         val events = AppDiagnosticLog.recent(activity, 100)
+        val diagnosticPrefs = activity.getSharedPreferences("app_diagnostic_events", Context.MODE_PRIVATE)
+        val previousCrash = diagnosticPrefs.getString("last_uncaught_crash", null)
+        val previousCrashAt = diagnosticPrefs.getLong("last_uncaught_crash_at", 0L)
         val frameAvailable = ScreenCaptureService.getLatestFrameBytes() != null
         return buildString {
             appendLine("AIGAMEBUDDY - LAPORAN DIAGNOSTIK")
@@ -131,6 +134,8 @@ private fun AiGameBuddyScreen(activity: Activity) {
             appendLine("Frame tersedia: $frameAvailable")
             appendLine("Tahap capture terakhir: $captureStage")
             appendLine("Error capture terakhir: $captureError")
+            appendLine("Crash terakhir: ${if (previousCrash.isNullOrBlank()) "Tidak ada crash tercatat" else "Tercatat pada " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date(previousCrashAt))}")
+            if (!previousCrash.isNullOrBlank()) { appendLine(); appendLine("DETAIL CRASH TERAKHIR"); appendLine(previousCrash) }
             appendLine("Kategori game: $selectedGameType | Mode belajar: $trainingMode")
             appendLine("Endpoint HTTPS terisi: ${proxyEndpoint.trim().startsWith("https://")}")
             appendLine("Token proxy terisi: ${proxyToken.isNotBlank()}")
